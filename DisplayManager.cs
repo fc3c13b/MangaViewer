@@ -96,14 +96,16 @@ namespace MangaViewer
         private void ClearPictureBoxes()
         {
             if (pictureBoxes == null) return;
-
+            // NOTE: 以前は pb.Image を Dispose してキャッシュから画像を削除していた。
+            // しかし ImageService が同じ Bitmap をキャッシュで共有しているため、
+            // Dispose するとキャッシュ側の Bitmap が破棄され、再表示時に画像が
+            // 表示できなくなるケースが発生していた。
+            // ここでは単に PictureBox の Image を null にして画像の参照を外すだけに
+            // 変更し、キャッシュは ImageService に残すようにする。
             foreach (var pb in pictureBoxes)
             {
                 if (pb == null) continue;
-                var oldImage = pb.Image;
                 pb.Image = null;
-                if (oldImage != null)
-                    ImageService.DisposeImage(oldImage);
             }
         }
 
@@ -165,6 +167,10 @@ namespace MangaViewer
 
                 int col = i % cols;
                 int row = i / cols;
+                // 画面上で画像を左から右へ、上から下へ表示するため、ページオフセットは
+                // 行列位置に従って計算する。ページ番号は左側が偶数、右側が奇数
+                // になるように列を逆順に扱う。これにより偶数ページが左側、奇数ページが
+                // 右側に正しく配置される。
                 int pageOffset = row * cols + (cols - 1 - col);
                 int imgIdx = startIndex + pageOffset;
                 string? imagePath = (imgIdx >= 0 && imgIdx < ImagePaths.Count) ? ImagePaths[imgIdx] : null;
@@ -215,6 +221,13 @@ namespace MangaViewer
         public void DisplayImages(int startIndex)
         {
             var imagePaths = ImagePaths ?? new List<string>();
+            // Guard against negative or overflow indices that can occur if
+            // navigation logic changes.  This keeps the UI stable and
+            // prevents attempts to render out‑of‑range images.
+            if (startIndex < 0)
+                startIndex = 0;
+            if (startIndex >= imagePaths.Count)
+                startIndex = Math.Max(0, imagePaths.Count - 1);
             StartupHandler.WriteStartupLog(string.Format("[DisplayManager] DisplayImages(startIndex={0}, DisplayCount={1}, ImagePaths.Count={2})",
                 startIndex, DisplayCount, imagePaths.Count));
 

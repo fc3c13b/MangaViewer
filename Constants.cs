@@ -79,7 +79,10 @@ namespace MangaViewer
 
         /// <summary>キャッシュに保持する最大画像数</summary>
         public const int MaxCacheSize = 200;
-        public const int MaxStandaloneCacheBytes = 100 * 1024 * 1024;
+        // 単体画像キャッシュのバイト上限。大きめに設定すると
+        // 初回読み込みで高い遅延が減る（キャッシュに残る頻度が増える）。
+        // 単体画像キャッシュのバイト上限。ここを 500MB に拡張し、長期ロードでの遅延を低減。
+        public const int MaxStandaloneCacheBytes = 500 * 1024 * 1024;
 
         #endregion
 

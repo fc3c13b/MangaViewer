@@ -202,6 +202,13 @@ namespace MangaViewer
             if (root.TryGetProperty("WaitForFullCbzDownload", out var wffd) && (wffd.ValueKind == JsonValueKind.True || wffd.ValueKind == JsonValueKind.False))
                 settings.WaitForFullCbzDownload = wffd.GetBoolean();
 
+            // StartupDisplayMode: 0/1/2
+            if (root.TryGetProperty("StartupDisplayMode", out var sdm) && sdm.ValueKind == JsonValueKind.Number)
+            {
+                int val = sdm.GetInt32();
+                settings.StartupDisplayMode = (val >= 0 && val <= 2) ? val : 0;
+            }
+
             return (settings, errors);
         }
 
@@ -230,7 +237,8 @@ namespace MangaViewer
                     { "FullScreenModeImageAreaPercent", settings.FullScreenModeImageAreaPercent },
                     { "MinEvaluationFilterEnabled", settings.MinEvaluationFilterEnabled },
                     { "MinEvaluationEqualFilter", settings.MinEvaluationEqualFilter },
-                    { "WaitForFullCbzDownload", settings.WaitForFullCbzDownload }
+                    { "WaitForFullCbzDownload", settings.WaitForFullCbzDownload },
+                    { "StartupDisplayMode", settings.StartupDisplayMode }
                 };
 
                 File.WriteAllText(AppPaths.SettingsFilePath, JsonSerializer.Serialize(obj, JsonOptions));

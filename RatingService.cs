@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace MangaViewer
 {
@@ -20,6 +21,9 @@ namespace MangaViewer
         private static Timer? _flushTimer;
         private static readonly object FlushLock = new();
         private const int FlushDelayMs = 800; // 更新後一定時間経過で保存（複数回の操作をまとめる）
+
+        // 評価保存に伴うディスク I/O（ローカルJSON書込・CJ同期）をUIスレッド外で直列実行するためのロック。
+        private static readonly object PersistLock = new();
 
         private static string NormalizeFolderKey(string folderPath)
         {
@@ -181,27 +185,41 @@ namespace MangaViewer
                 return;
 
             string folderName = Path.GetFileName(trimmed);
+
+            // UI スレッドではメモリキャッシュの更新のみを即座に行い、次コンテンツへの移動を待たせない。
+            // 実際のディスク書き込み（ローカルJSON・CJ同期）はバックグラウンドで直列実行する。
+            // imageCount は既存値を保持したまま（0 指定では上書きしない）評価値だけを更新する。
+            SetReadOnlyCacheRating(cacheKey, rating, 0, folderName);
+            ScheduleFlush();
+
+            Task.Run(() =>
+            {
+                lock (PersistLock)
+                {
+                    try
+                    {
+                        PersistRatingToDisk(trimmed, cacheKey, folderName, rating);
+                    }
+                    catch (Exception ex)
+                    {
+                        StartupHandler.WriteErrorLog($"[RATING] PersistRatingToDisk failed folder={trimmed} error={ex}");
+                    }
+                }
+            });
+        }
+
+        // 評価値をディスクへ永続化する（バックグラウンド・直列実行専用）。
+        private static void PersistRatingToDisk(string trimmed, string cacheKey, string folderName, int rating)
+        {
             string localJsonPath = Path.Combine(trimmed, $"{folderName}.json");
             bool isReadOnly = FolderService.IsReadOnlyFolder(trimmed);
 
-            int knownImageCount = 0;
-            try
-            {
-                if (File.Exists(localJsonPath))
-                {
-                    using var doc = JsonDocument.Parse(File.ReadAllText(localJsonPath));
-                    if (doc.RootElement.TryGetProperty("imageCount", out var ic) && ic.ValueKind == JsonValueKind.Number)
-                        knownImageCount = ic.GetInt32();
-                }
-            }
-            catch { }
-
-            // Always mirror to internal cache json so restart can restore ratings consistently.
-            SetReadOnlyCacheRating(cacheKey, rating, knownImageCount, folderName);
-            ScheduleFlush();
             SyncRatingToActiveCjCache(trimmed, rating);
 
             StartupHandler.WriteStartupLog($"[RATING] SaveRating folder={trimmed} rating={rating} localJson={localJsonPath} isReadOnly={isReadOnly} cacheKey={cacheKey}");
+
+            // ローカルJSONを1回だけ読み、imageCount を取得する。
+            var (imageCount, _) = ReadFolderJson(localJsonPath);
 
             // READ ONLY フォルダの場合はローカルJSONではなくグローバルキャッシュのみに保持する。
             if (isReadOnly)
@@ -209,17 +227,8 @@ namespace MangaViewer
                 var meta = ReadOnlyCache.GetOrAdd(cacheKey, _ => new FolderMeta());
                 meta.Rating = rating;
                 meta.FolderName = folderName;
-
-                try
-                {
-                    if (File.Exists(localJsonPath))
-                    {
-                        using var doc = JsonDocument.Parse(File.ReadAllText(localJsonPath));
-                        if (doc.RootElement.TryGetProperty("imageCount", out var ic) && ic.ValueKind == JsonValueKind.Number)
-                            meta.ImageCount = ic.GetInt32();
-                    }
-                }
-                catch { }
+                if (imageCount > 0)
+                    meta.ImageCount = imageCount;
 
                 StartupHandler.WriteStartupLog($"[RATING] SaveRating stored-only-in-cache folder={trimmed} rating={rating}");
                 return;
@@ -228,7 +237,6 @@ namespace MangaViewer
             // 1. ローカルJSONへの保存を試みる（既存動作）
             try
             {
-                var (imageCount, _) = ReadFolderJson(localJsonPath);
                 var obj = new Dictionary<string, object> { ["rating"] = rating };
                 if (imageCount > 0)
                     obj["imageCount"] = imageCount;
@@ -250,20 +258,8 @@ namespace MangaViewer
             var cachedMeta = ReadOnlyCache.GetOrAdd(cacheKey, _ => new FolderMeta());
             cachedMeta.Rating = rating;
             cachedMeta.FolderName = folderName;
-
-            try
-            {
-                if (File.Exists(localJsonPath))
-                {
-                    using var doc = JsonDocument.Parse(File.ReadAllText(localJsonPath));
-                    if (doc.RootElement.TryGetProperty("imageCount", out var ic) && ic.ValueKind == JsonValueKind.Number)
-                        cachedMeta.ImageCount = ic.GetInt32();
-                }
-            }
-            catch
-            {
-                // imageCount 読み込み失敗は無視
-            }
+            if (imageCount > 0)
+                cachedMeta.ImageCount = imageCount;
 
             StartupHandler.WriteStartupLog($"[RATING] SaveRating fallback-to-cache folder={trimmed} rating={rating}");
         }
@@ -290,24 +286,25 @@ namespace MangaViewer
                 string cjFile = cjInfo.Value.cjFile;
                 if (!File.Exists(cjFile)) return;
 
-                // Load, modify and write back the JSON.
+                // CJ(JSON) を1回だけ読み込み・パースし、該当フォルダの rating を更新して書き戻す。
+                // （以前は JsonDocument と JsonNode で二重にパースしていたため、コレクションが
+                //  大きいほど無駄が大きかった。）
                 var json = File.ReadAllText(cjFile);
-                using var doc = JsonDocument.Parse(json);
-                if (!doc.RootElement.TryGetProperty("folders", out var foldersElem) || foldersElem.ValueKind != JsonValueKind.Object)
+                var root = JsonNode.Parse(json);
+                if (root?["folders"] is not JsonObject foldersNode)
                     return;
 
-                bool matched = false;
-                foreach (var entry in foldersElem.EnumerateObject())
+                string target = NormalizeFolderKey(folderPath);
+                foreach (var entry in foldersNode)
                 {
-                    string key = NormalizeFolderKey(entry.Name);
-                    if (string.Equals(key, NormalizeFolderKey(folderPath), StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(NormalizeFolderKey(entry.Key), target, StringComparison.OrdinalIgnoreCase))
                     {
-                        var root = JsonNode.Parse(json)!;
-                        var folderNode = root["folders"]![entry.Name]!;
-                        folderNode["rating"] = rating;
-                        File.WriteAllText(cjFile, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                        StartupHandler.WriteStartupLog($"[RATING] Synced CJ cache rating file={Path.GetFileName(cjFile)} folder={folderPath} rating={rating}");
-                        matched = true;
+                        if (entry.Value is JsonObject folderNode)
+                        {
+                            folderNode["rating"] = rating;
+                            File.WriteAllText(cjFile, root!.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                            StartupHandler.WriteStartupLog($"[RATING] Synced CJ cache rating file={Path.GetFileName(cjFile)} folder={folderPath} rating={rating}");
+                        }
                         break;
                     }
                 }

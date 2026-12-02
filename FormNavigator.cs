@@ -292,19 +292,12 @@ namespace MangaViewer
             var mgr = form._cbzManager;
             if (mgr == null) return;
 
-            int generation = form.BeginCbzLoadGeneration();
+            // Remember current playback before potentially heavy I/O.
             form.RememberCurrentPlaybackPosition();
 
             await form.VolumeTransitionGate.WaitAsync().ConfigureAwait(true);
             try
             {
-                // ゲート取得までに新しい要求が来ていれば、この遷移は破棄する。
-                if (!form.IsLatestCbzLoadGeneration(generation))
-                {
-                    StartupHandler.WriteStartupLog($"[NAV-CROSS] discarded(pre) gen={generation} forward={forward}");
-                    return;
-                }
-
                 int beforeIndex = mgr.ActiveCbxIndex;
                 List<string> paths;
                 try
@@ -317,12 +310,6 @@ namespace MangaViewer
                 {
                     StartupHandler.WriteErrorLog($"[FormNavigator] CrossVolume failed forward={forward}: {ex}");
                     return; // 失敗時は現ページ維持
-                }
-
-                if (!form.IsLatestCbzLoadGeneration(generation))
-                {
-                    StartupHandler.WriteStartupLog($"[NAV-CROSS] discarded(post) gen={generation} forward={forward}");
-                    return;
                 }
 
                 bool advanced = mgr.ActiveCbxIndex != beforeIndex && paths.Count > 0;
@@ -339,20 +326,18 @@ namespace MangaViewer
                     form._currentIndex = forward
                         ? NavigationHandler.ComputeMaxPageIndex(form._imagePaths.Count, form._displayManager.DisplayCount)
                         : 0;
-                    
                     // 前方遷移で次巻がなかった場合 → 読了判定
                     if (forward && !string.IsNullOrEmpty(form._currentFolder) && form._activeCjData != null)
                     {
                         if (form._activeCjData.Folders.TryGetValue(form._currentFolder, out var entry))
                         {
                             entry.IsReadComplete = true;
-                            // メモリ内更新（ディスク保存は次回Key3検索時に行う）
                             StartupHandler.WriteStartupLog($"[READ-COMPLETE] marked {form._currentFolder}");
                         }
                     }
                 }
 
-                StartupHandler.WriteStartupLog($"[NAV-CROSS] applied gen={generation} forward={forward} advanced={advanced} index={form._currentIndex}");
+                StartupHandler.WriteStartupLog($"[NAV-CROSS] applied forward={forward} advanced={advanced} index={form._currentIndex}");
                 DisplayImages(form, form._currentIndex);
             }
             finally

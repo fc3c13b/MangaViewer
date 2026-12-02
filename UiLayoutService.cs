@@ -63,9 +63,12 @@ namespace MangaViewer
             form.UpdateLayout();
         }
 
+        // 先頭に空白ページを挿入/除外するためのトグル
         internal static void ToggleLeadingBlankPage(Form1 form)
         {
-            form.SetLeadingBlankPageEnabled(!form.IsLeadingBlankPageEnabled);
+            // 既存のフラグを反転して再設定
+            form.SetLeadingBlankPageEnabled(!form.GetLeadingBlankPageEnabled());
         }
+
     }
 }

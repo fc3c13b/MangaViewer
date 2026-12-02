@@ -120,15 +120,9 @@ namespace MangaViewer
                     {
                         WriteStartupLog($"[Startup] Final OK path: DBList={form._folderList.Count}");
 
-                        if (form._currentFolderIndex < 0)
-                            form._currentFolderIndex = 0;
-
-                        if (!string.IsNullOrWhiteSpace(settings.LastViewedFolderPath))
-                        {
-                            int rememberedIndex = form._folderList.IndexOf(settings.LastViewedFolderPath);
-                            if (rememberedIndex >= 0)
-                                form._currentFolderIndex = rememberedIndex;
-                        }
+                        // 設定（StartupDisplayMode）に従って起動時の表示位置を決定する。
+                        // 0=リスト先頭 / 1=前回表示（不明時は先頭） / 2=未評価（上位優先）
+                        form._currentFolderIndex = form.ResolveStartupFolderIndex();
 
                         string selectedFolder = EnsureValidFolderIndex(form);
 

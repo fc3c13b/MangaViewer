@@ -79,6 +79,14 @@ namespace MangaViewer
         public int DisplayMode { get; set; } = 0;
 
         /// <summary>
+        /// 起動時に表示するコンテンツの選択:
+        /// 0 = リストの先頭から表示する
+        /// 1 = 前回最後に表示していたコンテンツを表示する（不明時はリスト先頭）
+        /// 2 = 評価値がついていないコンテンツを表示する（リスト上位優先）
+        /// </summary>
+        public int StartupDisplayMode { get; set; } = 0;
+
+        /// <summary>
         /// デフォルト設定（ファイルがない場合に使用）
         /// </summary>
         public static Settings Default => new Settings();

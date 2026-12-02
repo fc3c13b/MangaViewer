@@ -109,6 +109,14 @@ namespace MangaViewer
         private CheckBox cbStartFromLastViewedPosition = null!;
         private CheckBox cbWaitForFullCbzDownload = null!;
 
+        // 起動時に表示するコンテンツの選択メニュー
+        private ComboBox cmbStartupDisplayMode = null!;
+
+        /// <summary>
+        /// 起動時に表示するコンテンツ（0=リスト先頭, 1=前回表示, 2=未評価）
+        /// </summary>
+        public int StartupDisplayModeValue => Math.Max(0, cmbStartupDisplayMode.SelectedIndex);
+
         public SettingsDialog()
         {
             _folderService = new FolderService(new Settings());
@@ -120,7 +128,7 @@ namespace MangaViewer
             // ダイアログ基本設定
             this.Text = "設定";
             this.StartPosition = FormStartPosition.CenterScreen;
-            this.Size = new System.Drawing.Size(420, 670);
+            this.Size = new System.Drawing.Size(420, 770);
             this.MinimizeBox = false;
             this.MaximizeBox = false;
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -410,6 +418,37 @@ namespace MangaViewer
             };
             this.Controls.Add(cbWaitForFullCbzDownload);
 
+            // 起動時の表示設定セクション
+            Label labelStartupSection = new Label
+            {
+                Text = "起動時の表示",
+                AutoSize = true,
+                ForeColor = Color.LimeGreen,
+                Font = new System.Drawing.Font("Meiryo UI", 10F, FontStyle.Bold),
+                Location = new System.Drawing.Point(20, 545),
+            };
+            this.Controls.Add(labelStartupSection);
+
+            // 起動時に表示するコンテンツの選択メニュー
+            cmbStartupDisplayMode = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Location = new System.Drawing.Point(20, 573),
+                Size = new System.Drawing.Size(360, 28),
+                ForeColor = Color.White,
+                BackColor = Color.FromArgb(60, 60, 60),
+                FlatStyle = FlatStyle.Flat,
+                Font = new System.Drawing.Font("Meiryo UI", 9F),
+            };
+            cmbStartupDisplayMode.Items.AddRange(new object[]
+            {
+                "リストの先頭から表示する",
+                "前回最後に表示していたコンテンツを表示する",
+                "評価値がついていないコンテンツを表示する",
+            });
+            cmbStartupDisplayMode.SelectedIndex = 0;
+            this.Controls.Add(cmbStartupDisplayMode);
+
             // バージョン表示ラベル（下部：Constants から一元取得）
             labelVersion = new Label
             {
@@ -543,6 +582,7 @@ namespace MangaViewer
             bool minEvalFilterEnabled = true;
             bool minEvalEqualFilter = false;
             bool waitForFullCbzDownload = false;
+            int startupDisplayMode = 0;
 
             if (File.Exists(SettingsFilePath))
             {
@@ -628,6 +668,14 @@ namespace MangaViewer
                         waitForFullCbzDownload = wffdProp.GetBoolean();
                     }
 
+                    if (doc.RootElement.TryGetProperty("StartupDisplayMode", out var sdmProp)
+                        && sdmProp.ValueKind == JsonValueKind.Number)
+                    {
+                        int val = sdmProp.GetInt32();
+                        if (val >= 0 && val <= 2)
+                            startupDisplayMode = val;
+                    }
+
                     // 設定値が存在しなかった場合はデフォルト値を保存（新旧互換対応）
                     bool countExists = doc.RootElement.TryGetProperty("MinDisplayCount", out _);
                     bool maxCountExists = doc.RootElement.TryGetProperty("MaxDisplayCount", out _);
@@ -681,6 +729,10 @@ namespace MangaViewer
             // 評価値フィルタ設定を反映
             cbMinEvalFilterEnabled.Checked = minEvalFilterEnabled;
             cbMinEvalEqualFilter.Checked = minEvalEqualFilter;
+
+            // 起動時の表示設定を反映
+            if (startupDisplayMode >= 0 && startupDisplayMode < cmbStartupDisplayMode.Items.Count)
+                cmbStartupDisplayMode.SelectedIndex = startupDisplayMode;
 
             // 初期値でフィルター統計を表示
             UpdateFilterStats();
@@ -752,6 +804,9 @@ namespace MangaViewer
                 // 評価値フィルタ設定
                 existing["MinEvaluationFilterEnabled"] = JsonSerializer.SerializeToElement(cbMinEvalFilterEnabled.Checked);
                 existing["MinEvaluationEqualFilter"] = JsonSerializer.SerializeToElement(cbMinEvalEqualFilter.Checked);
+
+                // 起動時の表示設定
+                existing["StartupDisplayMode"] = JsonSerializer.SerializeToElement(Math.Max(0, cmbStartupDisplayMode.SelectedIndex));
 
                 // 旧キーの削除（RatingOneKeywords, DbFilterGreaterOrEqual, DbMinDisplayCount, etc.）
                 existing.Remove("RatingOneKeywords");

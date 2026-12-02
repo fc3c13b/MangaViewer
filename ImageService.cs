@@ -1,9 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Diagnostics;
 #if USE_SKIA
 using SkiaSharp;
 #endif
@@ -16,6 +17,49 @@ namespace MangaViewer
     /// </summary>
     public class ImageService : IDisposable
     {
+        // ----- デバッグログ用設定 -----
+        // ここを true にすれば、画像ロード・キャッシュ操作時に詳細ログが
+        // bin\Debug\debug-image-service.log に出力されます。
+        // 必要がなくなったら false に戻して削除可能。
+        // キャッシュの詳細を確認するため、デフォルトでデバッグログを有効化。
+        // 本番環境では外部から SetDebugLogging(false) を呼び出して無効化できる。
+        private static bool _debugLoggingEnabled = true;
+        private static readonly string _debugLogPath = System.IO.Path.Combine(
+            AppDomain.CurrentDomain.BaseDirectory, "debug-image-service.log");
+
+        private static void DebugLog(string message)
+        {
+            if (!_debugLoggingEnabled) return;
+            try
+            {
+                var entry = $"{DateTime.UtcNow:O} {message}{Environment.NewLine}";
+                System.IO.File.AppendAllText(_debugLogPath, entry);
+            }
+            catch
+            {
+                // ログファイル書き込み失敗は無視する
+            }
+        }
+
+        // デバッグログを有効化／無効化するための公開メソッド（削除も容易）
+        public static void SetDebugLogging(bool enabled)
+        {
+            _debugLoggingEnabled = enabled;
+        }
+        // キャッシュエントリ定義。Bitmap と最後アクセス時刻を保持。
+        private class CacheEntry
+        {
+            public Bitmap Bitmap { get; set; } = null!;
+            public DateTime LastAccessed { get; set; }
+        }
+        // Skia を優先してデコードしたい画像拡張子のリスト。
+        private static readonly HashSet<string> SkiaPreferredExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".webp",
+            ".png",
+            ".jpg",
+            ".jpeg"
+        };
         private readonly ConcurrentDictionary<string, CacheEntry> _imageCache = new();
         // 単体画像専用キャッシュ（バイト数制限付き）
         private readonly ConcurrentDictionary<string, CacheEntry> _singleImageCache = new();
@@ -23,175 +67,194 @@ namespace MangaViewer
         private long _currentCacheSize = 0;
         private readonly object _cacheLock = new();
         private bool _disposed = false;
-
-        private struct CacheEntry
-        {
-            public Bitmap Bitmap;
-            public DateTime LastAccessed;
-        }
-
-        /// <summary>
-        /// SkiaSharp を優先的に使用する拡張子のリスト（判定用）。
-        /// ただし、マジックナンバーで WebP と判明した場合は拡張子に関わらず Skia を優先する。
-        /// </summary>
-        private static readonly string[] SkiaPreferredExtensions = { ".webp", ".jpg", ".jpeg" };
-
-        /// <summary>
-        /// 拡張子の補正用ロック（ファイルリネームの排他制御）。
-        /// </summary>
-        private static readonly object _renameLock = new();
-
-        /// <summary>
-        /// 指定された画像パスから Bitmap を取得（キャッシュ利用）。
-        /// 破損・ unreadable なファイルの場合は null を返し、アプリを止めない。
-        /// </summary>
         public Bitmap? LoadOrGetCachedImage(string imagePath)
         {
             if (_disposed) throw new ObjectDisposedException(nameof(ImageService));
-
-             // Cache hit: return cloned bitmap, update access time
-             if (_imageCache.TryGetValue(imagePath, out var entry))
-             {
-                 entry.LastAccessed = DateTime.UtcNow;
-                 _imageCache[imagePath] = entry;
-                 try
-                 {
-                     return new Bitmap(entry.Bitmap);
-                 }
-                 catch
-                 {
-                     // キャッシュのビットマップが壊れている場合、再読み込みを試みる
-                     _ = _imageCache.TryRemove(imagePath, out _);
-                 }
-             }
-             // Single image cache hit
-             if (_singleImageCache.TryGetValue(imagePath, out var singleEntry))
-             {
-                 lock (_cacheLock)
-                 {
-                     singleEntry.LastAccessed = DateTime.UtcNow;
-                     _singleImageCache[imagePath] = singleEntry;
-                     // Move to end of usage order
-                     _usageOrder.Remove(imagePath);
-                     _usageOrder.AddLast(imagePath);
-                 }
-                 try
-                 {
-                     return new Bitmap(singleEntry.Bitmap);
-                 }
-                 catch
-                 {
-                     _ = _singleImageCache.TryRemove(imagePath, out _);
-                     _usageOrder.Remove(imagePath);
-                 }
-             }
-
-            string ext = Path.GetExtension(imagePath).ToLowerInvariant();
-
-            // 1) まずファイルを全量メモリに読み込み（オープン中のリネーム失敗を防ぐ）
-            byte[] fileBytes;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            bool hit = false;
+            Bitmap? result = null;
             try
             {
-                fileBytes = File.ReadAllBytes(imagePath);
-            }
-            catch (IOException)
-            {
-                // 進捗展開中(案A')の未展開ページ → そのページだけオンデマンド展開して再試行
-                if (CbzProgressiveCache.TryMaterializePage(imagePath))
+                // Cache hit: return cached bitmap directly (no clone) to avoid expensive copy
+                if (_imageCache.TryGetValue(imagePath, out var entry))
                 {
+                    hit = true;
+                    entry.LastAccessed = DateTime.UtcNow;
+                    _imageCache[imagePath] = entry;
+                    result = entry.Bitmap;
+                    DebugLog($"Cache hit (CBZ) for {imagePath}");
+                }
+                // Single image cache hit
+                else if (_singleImageCache.TryGetValue(imagePath, out var singleEntry))
+                {
+                    lock (_cacheLock)
+                    {
+                        singleEntry.LastAccessed = DateTime.UtcNow;
+                        _singleImageCache[imagePath] = singleEntry;
+                        _usageOrder.Remove(imagePath);
+                        _usageOrder.AddLast(imagePath);
+                    }
+                    result = singleEntry.Bitmap;
+                    DebugLog($"Cache hit (standalone) for {imagePath}");
+                }
+                else
+                {
+                    DebugLog($"Cache miss for {imagePath}");
+                    string ext = Path.GetExtension(imagePath).ToLowerInvariant();
+                    byte[] fileBytes;
                     try
                     {
                         fileBytes = File.ReadAllBytes(imagePath);
                     }
                     catch (IOException)
                     {
-                        try { Console.WriteLine($"[ImageService] *** LOAD FAILED (IO retry): {imagePath} ***"); } catch { }
-                        return null;
-                    }
-                }
-                else
-                {
-                    try { Console.WriteLine($"[ImageService] *** LOAD FAILED (IO): {imagePath} ***"); } catch { }
-                    return null;
-                }
-            }
-
-
-            // 2) マジックナンバーから実際の形式を判定
-            string actualFormat = DetectImageFormatFromBytes(fileBytes);
-
-            bool useSkiaPreferred = SkiaPreferredExtensions.Contains(ext) || actualFormat == "webp";
-            Bitmap? bitmap = null;
-
-            // 3) SkiaSharp を使用して読み込みを試みる（USE_SKIA が定義されている場合）
-#if USE_SKIA
-            if (useSkiaPreferred && bitmap == null)
-            {
-                try
-                {
-                    using var skImage = SKImage.FromEncodedData(fileBytes);
-                    if (skImage != null)
-                    {
-                        // Skia でデコード成功 → PNG 経由で Bitmap に変換
-                        using var skPm = skImage.Encode(SKEncodedImageFormat.Png, 100);
-                        if (skPm != null)
+                        if (CbzProgressiveCache.TryMaterializePage(imagePath))
                         {
-                            using var ms = new MemoryStream(skPm.ToArray());
-                            bitmap = new Bitmap(ms);
+                            try
+                            {
+                                fileBytes = File.ReadAllBytes(imagePath);
+                            }
+                            catch (IOException)
+                            {
+                                try { Console.WriteLine($"[ImageService] *** LOAD FAILED (IO retry): {imagePath} ***"); } catch { }
+                                return null;
+                            }
+                        }
+                        else
+                        {
+                            try { Console.WriteLine($"[ImageService] *** LOAD FAILED (IO): {imagePath} ***"); } catch { }
+                            return null;
                         }
                     }
-                }
-                catch (TypeLoadException)
-                {
-                    // SkiaSharp 関連 DLL のバージョン不一致等で型が見つからない（Release で発生しやすい）
-                    // → GDI+ にフォールバック
-                }
-                catch (FileNotFoundException)
-                {
-                    // 同様に DLL がみつからない場合はフォールバック
+
+                    string actualFormat = DetectImageFormatFromBytes(fileBytes);
+                    bool useSkiaPreferred = SkiaPreferredExtensions.Contains(ext) || actualFormat == "webp";
+                    Bitmap? bitmap = null;
+                    #if USE_SKIA
+                    if (useSkiaPreferred && bitmap == null)
+                    {
+                        try
+                        {
+                            bitmap = DecodeWithSkiaDirect(fileBytes);
+                        }
+                        catch (TypeLoadException) { }
+                        catch (FileNotFoundException) { }
+                    }
+                    #endif
+                    if (bitmap == null)
+                    {
+                        try
+                        {
+                            using var ms = new MemoryStream(fileBytes);
+                            bitmap = new Bitmap(ms);
+                        }
+                        catch (ArgumentException) { }
+                        catch (OutOfMemoryException) { }
+                    }
+                    if (bitmap == null)
+                    {
+                        try { Console.WriteLine($"[ImageService] *** DECODE FAILED: {imagePath} (format={actualFormat}) ***"); } catch { }
+                        return null;
+                    }
+                 AddToCache(imagePath, bitmap);
+                 DebugLog($"Added to cache: {imagePath} ({bitmap.Width}x{bitmap.Height})");
+                    result = bitmap;
                 }
             }
-#endif
-
-            // 4) Skia で失敗した場合は GDI+（標準）で読み込みを試みる
-            if (bitmap == null)
+            finally
             {
-                try
-                {
-                    using var ms = new MemoryStream(fileBytes);
-                    bitmap = new Bitmap(ms);
-                }
-                catch (ArgumentException)
-                {
-                    // 形式不正 or 破損 → null（アプリを落とさない）
-                }
-                catch (OutOfMemoryException)
-                {
-                    // GDI+ では「サポートされていない形式」も OutOfMemoryException を投げる場合がある
-                }
+                 sw.Stop();
+                 DebugLog($"[ImageService] LoadOrGetCachedImage {imagePath} elapsed={sw.ElapsedMilliseconds}ms hit={hit}");
+            }
+            return result;
+        }
+
+#if USE_SKIA
+        /// <summary>
+        /// Skia でデコードした画素を、PNG への再エンコード往復なしで直接 GDI+ Bitmap に
+        /// コピーする。webp/jpg/png の未命中デコードを大幅に高速化する。
+        /// </summary>
+        private static Bitmap? DecodeWithSkiaDirect(byte[] fileBytes)
+        {
+            using var skImage = SKImage.FromEncodedData(fileBytes);
+            if (skImage == null)
+                return null;
+
+            int w = skImage.Width;
+            int h = skImage.Height;
+            if (w <= 0 || h <= 0)
+                return null;
+
+            // GDI+ の Format32bppArgb は BGRA バイト順・ストレート（非プリマルチプライ）アルファ。
+            // Skia 側を Bgra8888 / Unpremul に合わせることで、そのままメモリコピーできる。
+            var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+
+            var bitmap = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            var rect = new Rectangle(0, 0, w, h);
+            var data = bitmap.LockBits(rect, System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            bool ok;
+            try
+            {
+                ok = skImage.ReadPixels(info, data.Scan0, data.Stride, 0, 0);
+            }
+            finally
+            {
+                bitmap.UnlockBits(data);
             }
 
-            if (bitmap == null)
+            if (!ok)
             {
-                try { Console.WriteLine($"[ImageService] *** DECODE FAILED: {imagePath} (format={actualFormat}) ***"); } catch { }
+                bitmap.Dispose();
                 return null;
             }
 
-
-            // 5) 画像読み込み成功後、キャッシュ登録
-            AddToCache(imagePath, bitmap);
-
             return bitmap;
         }
+#endif
+
+        /// <summary>
+        /// Wrapper that times <see cref="LoadOrGetCachedImage(string)"/> and logs elapsed time.
+        /// This method is intended for diagnostic purposes and does not change behavior.
+        /// </summary>
+        public Bitmap? LoadOrGetCachedImageWithTiming(string imagePath)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            bool hit = false;
+            Bitmap? result = null;
+            try
+            {
+                // Reuse existing logic by calling the original method.
+                result = LoadOrGetCachedImage(imagePath);
+                // Determine if cache hit by checking if the returned image exists in cache.
+                if (result != null && _imageCache.TryGetValue(imagePath, out var entry) && entry.Bitmap == result)
+                {
+                    hit = true;
+                }
+            }
+            finally
+            {
+                 sw.Stop();
+                 DebugLog($"[ImageService] LoadOrGetCachedImageWithTiming {imagePath} elapsed={sw.ElapsedMilliseconds}ms hit={hit}");
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Static helper to dispose an image if not null.
+        /// This mirrors the usage in DisplayManager where a static method is
+        /// called: ImageService.DisposeImage(oldImage).
+        /// </summary>
+        // Duplicate DisposeImage removed; keep only the safe implementation above.
 
         /// <summary>
         /// キャッシュへ画像を追加。容量超過時は LRU で古いエントリを削除。
         /// </summary>
         private void AddToCache(string imagePath, Bitmap bitmap)
         {
+            if (bitmap == null) return;
             // Determine if this image is from CBZ cache
             bool isCbzCache = imagePath.IndexOf("CBZCache", StringComparison.OrdinalIgnoreCase) >= 0;
-
+ 
             lock (_cacheLock)
             {
                 if (isCbzCache)
@@ -205,14 +268,28 @@ namespace MangaViewer
                 }
                 else
                 {
-                    // Single image cache with size limit
-                    EnsureSingleCacheSpace(bitmap);
-                    _singleImageCache[imagePath] = new CacheEntry
+            // Single image cache with size limit
+            EnsureSingleCacheSpace(bitmap);
+            // Store the bitmap directly instead of making a copy. The original
+            // bitmap is already decoded and ready for use, so cloning it only
+            // adds unnecessary CPU and memory overhead.
+            _singleImageCache[imagePath] = new CacheEntry
+            {
+                Bitmap = bitmap,
+                LastAccessed = DateTime.UtcNow
+            };
+                    // サイズ計算時に無効な Bitmap が渡ってきた場合を防ぐ
+                    try
                     {
-                        Bitmap = new Bitmap(bitmap),
-                        LastAccessed = DateTime.UtcNow
-                    };
-                    _currentCacheSize += EstimateBitmapSize(bitmap);
+                        _currentCacheSize += EstimateBitmapSize(bitmap);
+                    }
+                    catch (Exception ex)
+                    {
+                        DebugLog($"[AddToCache] EstimateBitmapSize failed for {imagePath}: {ex.Message}");
+                        // 失敗した場合はキャッシュに入れない
+                        _singleImageCache.TryRemove(imagePath, out _);
+                        return;
+                    }
                     _usageOrder.AddLast(imagePath);
                 }
             }
@@ -242,9 +319,22 @@ namespace MangaViewer
         /// <summary>
         /// 推定バイト数を返す（32bpp と仮定）。
         /// </summary>
+        /// <summary>
+        /// Bitmap のサイズ（ピクセル数 * 4 バイト）を推定します。
+        /// 有効な Bitmap でない場合は 0 を返します。
+        /// </summary>
         private long EstimateBitmapSize(Bitmap bmp)
         {
-            return (long)bmp.Width * bmp.Height * 4;
+            if (bmp == null) return 0;
+            try
+            {
+                return (long)bmp.Width * bmp.Height * 4;
+            }
+            catch
+            {
+                // 破損した Bitmap や Dispose された Bitmap の場合は 0 を返す
+                return 0;
+            }
         }
 
         /// <summary>
@@ -252,7 +342,24 @@ namespace MangaViewer
         /// </summary>
         private void EnsureSingleCacheSpace(Bitmap newBitmap)
         {
-            long newSize = EstimateBitmapSize(newBitmap);
+            // 何らかの理由で Bitmap が正しくロードできていない場合、Width/Height が 0 になる。
+            // そのような画像はキャッシュに入れず、例外を投げるのを防ぐ。
+            if (newBitmap == null || newBitmap.Width <= 0 || newBitmap.Height <= 0)
+            {
+                DebugLog("[EnsureSingleCacheSpace] Invalid bitmap size, skipping cache. Width=" + newBitmap?.Width + ", Height=" + newBitmap?.Height);
+                return;
+            }
+
+            long newSize = 0;
+            try
+            {
+                newSize = EstimateBitmapSize(newBitmap);
+            }
+            catch
+            {
+                // 破損した Bitmap の場合はキャッシュに入れない
+                return;
+            }
             while (_currentCacheSize + newSize > Constants.MaxStandaloneCacheBytes && _usageOrder.Count > 0)
             {
                 var oldestNode = _usageOrder.First;

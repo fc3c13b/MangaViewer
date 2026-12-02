@@ -163,6 +163,8 @@ namespace MangaViewer
 
                 _settings.LastRootFolder = parentFolder;
                 SettingsManager.Save(_settings);
+                // Apply startup selection after list is ready
+                ApplyStartupSelection();
 
                 ScheduleWindowTitleUpdate();
                 UpdateInfoLabelBase($"CJ同期完了: 更新{updated} 追加{added} 削除{removed}", "sync-cj:done");
@@ -256,6 +258,72 @@ namespace MangaViewer
         private Size _savedSize = new Size(Constants.InitialWidth, Constants.InitialHeight);
 
         internal Settings _settings = new Settings();
+        
+        /// <summary>
+        /// 設定（StartupDisplayMode）に応じて、起動時に表示すべきコンテンツの
+        /// フォルダリスト上のインデックスを解決して返す。
+        /// 0 = リストの先頭から表示する
+        /// 1 = 前回最後に表示していたコンテンツを表示する（不明時はリスト先頭）
+        /// 2 = 評価値がついていないコンテンツを表示する（リスト上位を優先）
+        /// </summary>
+        internal int ResolveStartupFolderIndex()
+        {
+            if (_folderList.Count == 0) return 0;
+
+            var settings = SettingsManager.Load();
+            switch (settings.StartupDisplayMode)
+            {
+                case 1: // 前回最後に表示していたコンテンツ（不明時はリスト先頭）
+                {
+                    var last = settings.LastViewedFolderPath;
+                    int idx = string.IsNullOrEmpty(last) ? -1 : _folderList.IndexOf(last);
+                    return idx >= 0 ? idx : 0;
+                }
+                case 2: // 評価値がついていないコンテンツ（リスト上位優先）
+                {
+                    // 評価値は起動時に読み込んだ CJ データ（_activeCjData）がメモリ上に保持している。
+                    // フォルダごとにディスク（ローカルJSON / 書込テスト）へアクセスすると非常に遅いため、
+                    // メモリ上の CJ 評価値（Rating == -1 が未評価）で判定する。
+                    var folders = _activeCjData?.Folders;
+                    if (folders != null)
+                    {
+                        for (int i = 0; i < _folderList.Count; i++)
+                        {
+                            if (folders.TryGetValue(_folderList[i], out var entry) && entry.Rating == -1)
+                                return i;
+                        }
+                        return 0;
+                    }
+
+                    // フォールバック: CJ データが無い場合のみ従来方式（ディスク参照）
+                    for (int i = 0; i < _folderList.Count; i++)
+                    {
+                        if (RatingService.ReadRating(_folderList[i]) == -1)
+                            return i;
+                    }
+                    return 0;
+                }
+                default: // 0: リストの先頭から
+                    return 0;
+            }
+        }
+
+        /// <summary>
+        /// 設定（StartupDisplayMode）に応じて、起動時に表示するコンテンツの
+        /// リスト上の位置を決定し、画像を読み込んで表示する。
+        /// </summary>
+        private void ApplyStartupSelection()
+        {
+            if (_folderList.Count == 0) return;
+
+            int index = ResolveStartupFolderIndex();
+            if (index < 0 || index >= _folderList.Count) index = 0;
+            _currentFolderIndex = index;
+            _currentFolder = _folderList[_currentFolderIndex];
+            LoadAndSortImages(_currentFolder);
+            _displayManager.ImagePaths = _imagePaths;
+            _displayManager.DisplayImages(_currentIndex);
+        }
         internal readonly ImageService _imageService = new ImageService();
         internal FolderService? _folderService;
         internal System.Windows.Forms.Timer? _slideshowTimer = null;
@@ -285,6 +353,34 @@ namespace MangaViewer
 
         public bool IsSlideshowRunning => _slideshowTimer?.Enabled ?? false;
         public bool IsLeadingBlankPageEnabled { get; private set; }
+
+        // -----------------------------------------------------------------
+        // 先頭に空白ページを挿入/除外するサポート
+        // -----------------------------------------------------------------
+        /// <summary>
+        /// 先頭に空白ページを入れるかどうかを切り替える。
+        /// UiLayoutService.ToggleLeadingBlankPage から呼ばれる想定。
+        /// </summary>
+        /// <param name="enabled">true で空白ページを表示</param>
+        public void SetLeadingBlankPageEnabled(bool enabled)
+        {
+            // 既に状態が同じなら何もしない
+            if (IsLeadingBlankPageEnabled == enabled) return;
+            IsLeadingBlankPageEnabled = enabled;
+            // 空白ページを挿入する場合はインデックスを -1 に、除外する場合は 0 に設定
+            _currentIndex = enabled ? -1 : 0;
+            // 画像表示をリフレッシュ
+            if (_imagePaths.Count > 0)
+                _displayManager.DisplayImages(_currentIndex);
+            else
+                UpdateInfoLabelAfterToggle();
+        }
+
+        /// <summary>
+        /// 空白ページの表示設定を切り替える。
+        /// KeyboardInputHandler から呼び出す想定。
+        /// </summary>
+        // 既に別ファイルで実装されているため、ここでは不要
 
         public Form1()
         {
@@ -742,17 +838,14 @@ namespace MangaViewer
             }
         }
 
-        internal void SetLeadingBlankPageEnabled(bool enabled)
-        {
-            IsLeadingBlankPageEnabled = enabled;
-            int startIndex = IsLeadingBlankPageEnabled ? -1 : 0;
-            _currentIndex = startIndex;
+        // 先頭空白ページフラグ（既存の実装がある場合はここで保持）
+        private bool _isLeadingBlankPageEnabled = false;
 
-            if (_imagePaths.Count > 0)
-                DisplayImages(startIndex);
-            else
-                UpdateInfoLabelAfterToggle();
-        }
+        /// <summary>
+        /// 先頭空白ページの有無を取得するヘルパー。
+        /// </summary>
+        public bool GetLeadingBlankPageEnabled() => _isLeadingBlankPageEnabled;
+        // 先頭空白ページの有無取得メソッドは別ファイルに実装されているため、ここでは削除
 
         #region INavigationActions implementation (thin wrappers → FormNavigator)
 
@@ -968,6 +1061,11 @@ namespace MangaViewer
         private void ResetScrollAnimation()
         {
             _listBoxScrollHelper?.ResetScrollAnimation();
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
         }
     }
 }
