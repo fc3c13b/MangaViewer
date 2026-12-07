@@ -796,8 +796,11 @@ namespace MangaViewer
             }
 
             // Clean up resources.
-            try { _imageService?.Dispose(); } catch { }
+            // DisplayManager を先に Dispose して PictureBox.Image を null にしてから
+            // ImageService の Bitmap を破棄する（逆順だと表示中の Bitmap が破棄されて
+            // OnPaint で ArgumentException が発生する）。
             try { _displayManager?.Dispose(); } catch { }
+            try { _imageService?.Dispose(); } catch { }
 
             base.OnFormClosing(e);
         }

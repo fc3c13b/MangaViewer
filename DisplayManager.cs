@@ -23,11 +23,31 @@ namespace MangaViewer
         private System.Threading.CancellationTokenSource? _renderCts;
         private int _renderGeneration;
 
+        // ---- 先読み（プリフェッチ）管理（残課題C/D）----
+        // 先読みは描画のキャンセル（ページ送りのたびに起きる）とは切り離して管理する。
+        // ページ送りでは先読みを止めず、リスト（フォルダ/巻）切替時のみキャンセルする。
+        private System.Threading.CancellationTokenSource _prefetchCts = new();
+        private readonly object _prefetchLock = new();
+        private int _latestPrefetchStart = -1;
+        private bool _prefetchWorkerRunning = false;
+        private const int PrefetchParallelism = 3;
+
         /// <summary>Number of images to display (2 or 8)</summary>
         public int DisplayCount => _settings.DisplayCount;
 
         /// <summary>Image paths for current folder</summary>
-        internal List<string> ImagePaths { get; set; } = new List<string>();
+        internal List<string> ImagePaths
+        {
+            get => _imagePaths;
+            set
+            {
+                // 別リスト（フォルダ/巻切替）に差し替わる場合は、旧リスト向けの先読みを破棄する。
+                if (!ReferenceEquals(_imagePaths, value))
+                    CancelPrefetch();
+                _imagePaths = value ?? new List<string>();
+            }
+        }
+        private List<string> _imagePaths = new List<string>();
 
         /// <summary>Current start index for display</summary>
         public int CurrentIndex { get; private set; } = 0;
@@ -70,11 +90,10 @@ namespace MangaViewer
             if (pictureBoxes == null) return;
             foreach (var pb in pictureBoxes)
             {
-                if (pb.Image != null)
-                {
-                    ImageService.DisposeImage(pb.Image);
-                    pb.Image = null;
-                }
+                // pb.Image は ImageService のキャッシュと Bitmap を共有しているため、
+                // ここで Dispose するとキャッシュ側（および他の PictureBox）の画像まで
+                // 破壊される。参照を外すだけにし、破棄はキャッシュ側に一任する。
+                pb.Image = null;
                 _ownerForm.Controls.Remove(pb);
                 pb.Dispose();
             }
@@ -111,9 +130,12 @@ namespace MangaViewer
 
         private void QueueAssignImage(int generation, int index, Image? image)
         {
+            // image は ImageService のキャッシュと共有している Bitmap のため、ここでは
+            // 決して Dispose しない（破棄するとキャッシュや他の PictureBox の画像を壊し、
+            // 表示継続中に "Parameter is not valid" で描画が落ちる）。破棄はキャッシュの
+            // eviction / ClearCache に一任する。表示中のパスは SetProtectedPaths で保護済み。
             if (_ownerForm.IsDisposed || !_ownerForm.IsHandleCreated)
             {
-                image?.Dispose();
                 return;
             }
 
@@ -126,32 +148,26 @@ namespace MangaViewer
                         if (generation != System.Threading.Volatile.Read(ref _renderGeneration) ||
                             index < 0 || index >= pictureBoxes.Length)
                         {
-                            image?.Dispose();
                             return;
                         }
 
                         var pb = pictureBoxes[index];
                         if (pb == null || pb.IsDisposed)
                         {
-                            image?.Dispose();
                             return;
                         }
 
-                        var oldImage = pb.Image;
                         pb.Image = image;
-                        if (oldImage != null)
-                            ImageService.DisposeImage(oldImage);
                     }
                     catch (Exception ex)
                     {
                         StartupHandler.WriteStartupLog($"[DisplayManager] assign image failed index={index} error={ex.GetType().Name}");
-                        image?.Dispose();
                     }
                 }));
             }
             catch
             {
-                image?.Dispose();
+                // BeginInvoke 失敗時も Dispose しない（キャッシュ共有のため）
             }
         }
 
@@ -192,26 +208,129 @@ namespace MangaViewer
 
                 if (token.IsCancellationRequested || generation != System.Threading.Volatile.Read(ref _renderGeneration))
                 {
-                    loadedImage?.Dispose();
+                    // loadedImage はキャッシュ共有の Bitmap のため Dispose しない（破棄で破損する）。
                     return;
                 }
 
                 QueueAssignImage(generation, i, loadedImage);
             }
+        }
 
-            int prefetchCount = DisplayCount == 2 ? 8 : 16;
-            int nextIdx = startIndex + count;
-            if (nextIdx < ImagePaths.Count)
+        /// <summary>
+        /// 先読み要求を登録する。描画トークンとは独立しており、ページ送りではキャンセルされない。
+        /// 最新の開始位置を記録し、ワーカーが未稼働なら起動する。稼働中なら最新位置を拾って継続する。
+        /// </summary>
+        private void SchedulePrefetch(int startIndex)
+        {
+            System.Threading.CancellationToken token;
+            lock (_prefetchLock)
             {
-                System.Threading.Tasks.Task.Run(() =>
+                _latestPrefetchStart = startIndex;
+                if (_prefetchWorkerRunning)
+                    return;
+                _prefetchWorkerRunning = true;
+                token = _prefetchCts.Token;
+            }
+
+            System.Threading.Tasks.Task.Run(() => PrefetchWorker(token));
+        }
+
+        /// <summary>
+        /// 先読みをキャンセルして次回用に CTS を作り直す（リスト切替時に呼ぶ）。
+        /// </summary>
+        private void CancelPrefetch()
+        {
+            lock (_prefetchLock)
+            {
+                try { _prefetchCts.Cancel(); } catch { }
+                _prefetchCts.Dispose();
+                _prefetchCts = new System.Threading.CancellationTokenSource();
+                _latestPrefetchStart = -1;
+                // ワーカーは token のキャンセルで自然終了するが、新規起動を許可するためフラグを下ろす。
+                _prefetchWorkerRunning = false;
+            }
+        }
+
+        /// <summary>
+        /// 先読みワーカー本体。最新要求位置から前方の未キャッシュ画像を、限定並列でキャッシュに充填する。
+        /// 作業中に要求位置が更新されたら、続けて新しい位置を処理する。
+        /// </summary>
+        private void PrefetchWorker(System.Threading.CancellationToken token)
+        {
+            try
+            {
+                while (!token.IsCancellationRequested)
                 {
-                    for (int i = 0; i < prefetchCount && (nextIdx + i) < ImagePaths.Count; i++)
+                    int start;
+                    List<string> snapshot;
+                    lock (_prefetchLock)
                     {
-                        if (token.IsCancellationRequested || generation != System.Threading.Volatile.Read(ref _renderGeneration))
-                            return;
-                        _imageService.LoadOrGetCachedImage(ImagePaths[nextIdx + i]);
+                        start = _latestPrefetchStart;
+                        snapshot = _imagePaths;
                     }
-                }, token);
+
+                    if (start < 0 || snapshot == null || snapshot.Count == 0)
+                        break;
+
+                    int count = DisplayCount;
+                    int prefetchCount = count == 2 ? 8 : (count == 1 ? 6 : 16);
+                    int nextIdx = start + count;
+
+                    var targets = new List<string>(prefetchCount);
+                    for (int i = 0; i < prefetchCount && (nextIdx + i) < snapshot.Count; i++)
+                        targets.Add(snapshot[nextIdx + i]);
+
+                    if (targets.Count > 0)
+                    {
+                        var options = new System.Threading.Tasks.ParallelOptions
+                        {
+                            MaxDegreeOfParallelism = PrefetchParallelism,
+                            CancellationToken = token
+                        };
+                        try
+                        {
+                            System.Threading.Tasks.Parallel.ForEach(targets, options, path =>
+                            {
+                                if (token.IsCancellationRequested) return;
+                                try
+                                {
+                                    if (!string.IsNullOrEmpty(path)
+                                        && (File.Exists(path) || CbzProgressiveCache.IsPendingPage(path)))
+                                        _imageService.LoadOrGetCachedImage(path);
+                                }
+                                catch
+                                {
+                                    // 先読み失敗は無視（表示時に再試行される）
+                                }
+                            });
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            break;
+                        }
+                    }
+
+                    // 作業中に新しい要求が来ていなければ終了。来ていれば続けて処理する。
+                    lock (_prefetchLock)
+                    {
+                        if (_latestPrefetchStart == start)
+                        {
+                            _prefetchWorkerRunning = false;
+                            return;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // 予期しない例外でもワーカーを確実に終了状態へ戻す
+            }
+            finally
+            {
+                lock (_prefetchLock)
+                {
+                    _prefetchWorkerRunning = false;
+                }
             }
         }
 
@@ -240,14 +359,25 @@ namespace MangaViewer
                 InitializePictureBoxes();
             }
 
+            // 先に PictureBox の Image を null にして古い Bitmap への参照を外す。
+            // これにより、次の SetProtectedPaths で古いパスが保護解除されるより前に
+            // pb.Image が確実にクリアされ、タスクスレッドの eviction との競合を防ぐ。
+            ClearPictureBoxes();
+
+            // 現在表示する範囲の画像パスを eviction 保護対象として登録する。
+            // これにより、先読み等でキャッシュが回転しても表示中の Bitmap が
+            // 破棄されず、描画中の "Parameter is not valid" を防ぐ。
+            var displayed = new List<string>(count);
+            for (int i = 0; i < count && (startIndex + i) < imagePaths.Count; i++)
+                displayed.Add(imagePaths[startIndex + i]);
+            _imageService.SetProtectedPaths(displayed);
+
             StartupHandler.WriteStartupLog($"[DisplayManager] pictureBoxes.Length={pictureBoxes.Length}, count={count}");
 
             CancelRender();
             var renderCts = new System.Threading.CancellationTokenSource();
             _renderCts = renderCts;
             int generation = System.Threading.Interlocked.Increment(ref _renderGeneration);
-
-            ClearPictureBoxes();
 
             if (imagePaths.Count == 0)
             {
@@ -257,6 +387,9 @@ namespace MangaViewer
 
             StartupHandler.WriteStartupLog($"[DisplayManager] render generation={generation} cols={(count == 8 ? 4 : (count == 1 ? 1 : 2))}");
             _ = System.Threading.Tasks.Task.Run(() => RenderImagesAsync(generation, startIndex, renderCts.Token), renderCts.Token);
+
+            // 先読みは描画トークンと独立して起動する（ページ送りではキャンセルしない）。
+            SchedulePrefetch(startIndex);
         }
 
         /// <summary>
@@ -355,6 +488,7 @@ namespace MangaViewer
         public void Dispose()
         {
             CancelRender();
+            CancelPrefetch();
             if (pictureBoxes != null)
                 DisposePictureBoxes();
             _renderCts?.Dispose();

@@ -67,6 +67,32 @@ namespace MangaViewer
         private long _currentCacheSize = 0;
         private readonly object _cacheLock = new();
         private bool _disposed = false;
+
+        /// <summary>
+        /// デコード時にダウンスケールする際の長辺上限ピクセル数（0 以下で無効＝原寸デコード）。
+        /// 表示（PictureBox Zoom）では画面解像度以上の画素は見えないため、画面高さ程度に
+        /// 制限するとデコード＋メモリコピー量が減り、特にネットワークドライブ上の大きな
+        /// webp/jpg の読み込みが高速化する。
+        /// </summary>
+        public int MaxDecodeEdge { get; set; } = 0;
+
+        // 現在 PictureBox に表示中（＝まだ参照されている）画像パスの集合。
+        // キャッシュ eviction でこれらの Bitmap を Dispose すると、表示中の画像が破壊され
+        // 描画時に "Parameter is not valid" で落ちるため、eviction 対象から除外する。
+        private volatile HashSet<string> _protectedPaths = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// 現在表示中の画像パス集合を設定する（これらは eviction で破棄されない）。
+        /// </summary>
+        public void SetProtectedPaths(IEnumerable<string>? paths)
+        {
+            _protectedPaths = paths == null
+                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                : new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
+        }
+
+        private bool IsProtected(string key) => _protectedPaths.Contains(key);
+
         public Bitmap? LoadOrGetCachedImage(string imagePath)
         {
             if (_disposed) throw new ObjectDisposedException(nameof(ImageService));
@@ -135,7 +161,7 @@ namespace MangaViewer
                     {
                         try
                         {
-                            bitmap = DecodeWithSkiaDirect(fileBytes);
+                            bitmap = DecodeWithSkiaDirect(fileBytes, MaxDecodeEdge);
                         }
                         catch (TypeLoadException) { }
                         catch (FileNotFoundException) { }
@@ -145,11 +171,23 @@ namespace MangaViewer
                     {
                         try
                         {
+                            // GDI+ は PNG など一部フォーマットのメタデータをストリームから
+                            // 遅延読み込みするため、using でストリームを即 Dispose すると
+                            // CanAnimate 等で ArgumentException が発生する。
+                            // ストリームが生きている間に 32bpp ARGB の独立コピーを作成し、
+                            // ストリームへの依存をなくす。
                             using var ms = new MemoryStream(fileBytes);
-                            bitmap = new Bitmap(ms);
+                            using var raw = new Bitmap(ms);
+                            if (raw.Width > 0 && raw.Height > 0)
+                            {
+                                bitmap = new Bitmap(raw.Width, raw.Height,
+                                    System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                                using var g = Graphics.FromImage(bitmap);
+                                g.DrawImage(raw, 0, 0, raw.Width, raw.Height);
+                            }
                         }
-                        catch (ArgumentException) { }
-                        catch (OutOfMemoryException) { }
+                        catch (ArgumentException) { bitmap = null; }
+                        catch (OutOfMemoryException) { bitmap = null; }
                     }
                     if (bitmap == null)
                     {
@@ -173,29 +211,48 @@ namespace MangaViewer
         /// <summary>
         /// Skia でデコードした画素を、PNG への再エンコード往復なしで直接 GDI+ Bitmap に
         /// コピーする。webp/jpg/png の未命中デコードを大幅に高速化する。
+        /// maxEdge > 0 かつ元画像の長辺がそれを超える場合は、その場で縮小デコードする。
         /// </summary>
-        private static Bitmap? DecodeWithSkiaDirect(byte[] fileBytes)
+        private static Bitmap? DecodeWithSkiaDirect(byte[] fileBytes, int maxEdge)
         {
             using var skImage = SKImage.FromEncodedData(fileBytes);
             if (skImage == null)
                 return null;
 
-            int w = skImage.Width;
-            int h = skImage.Height;
-            if (w <= 0 || h <= 0)
+            int srcW = skImage.Width;
+            int srcH = skImage.Height;
+            if (srcW <= 0 || srcH <= 0)
                 return null;
 
-            // GDI+ の Format32bppArgb は BGRA バイト順・ストレート（非プリマルチプライ）アルファ。
-            // Skia 側を Bgra8888 / Unpremul に合わせることで、そのままメモリコピーできる。
-            var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+            // 表示に必要な解像度を超える場合は縮小先サイズを計算する（アスペクト比維持）。
+            int dstW = srcW;
+            int dstH = srcH;
+            if (maxEdge > 0)
+            {
+                int longer = Math.Max(srcW, srcH);
+                if (longer > maxEdge)
+                {
+                    double s = (double)maxEdge / longer;
+                    dstW = Math.Max(1, (int)Math.Round(srcW * s));
+                    dstH = Math.Max(1, (int)Math.Round(srcH * s));
+                }
+            }
 
-            var bitmap = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            var rect = new Rectangle(0, 0, w, h);
+            // GDI+ の Format32bppArgb は BGRA バイト順・ストレート（非プリマルチプライ）アルファ。
+            // Skia 側を Bgra8888 / Unpremul に合わせることで、縮小先バッファへ直接書き込める。
+            var info = new SKImageInfo(dstW, dstH, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+
+            var bitmap = new Bitmap(dstW, dstH, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            var rect = new Rectangle(0, 0, dstW, dstH);
             var data = bitmap.LockBits(rect, System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             bool ok;
             try
             {
-                ok = skImage.ReadPixels(info, data.Scan0, data.Stride, 0, 0);
+                using var pixmap = new SKPixmap(info, data.Scan0, data.Stride);
+                if (dstW == srcW && dstH == srcH)
+                    ok = skImage.ReadPixels(pixmap, 0, 0);
+                else
+                    ok = skImage.ScalePixels(pixmap, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
             }
             finally
             {
@@ -305,8 +362,10 @@ namespace MangaViewer
                 while (_imageCache.Count >= Constants.MaxCacheSize)
                 {
                     var oldestKey = _imageCache.Keys
+                        .Where(k => !IsProtected(k))
                         .OrderBy(k => _imageCache.TryGetValue(k, out var e) ? e.LastAccessed : DateTime.MaxValue)
                         .FirstOrDefault();
+                    // 残りがすべて保護対象（表示中）の場合は eviction を諦める
                     if (oldestKey == null) break;
                     if (_imageCache.TryRemove(oldestKey, out var oldEntry))
                     {
@@ -362,10 +421,14 @@ namespace MangaViewer
             }
             while (_currentCacheSize + newSize > Constants.MaxStandaloneCacheBytes && _usageOrder.Count > 0)
             {
-                var oldestNode = _usageOrder.First;
-                if (oldestNode == null) break;
-                var oldestKey = oldestNode.Value;
-                _usageOrder.RemoveFirst();
+                // 保護対象（表示中）はスキップし、最も古い非保護エントリを探す
+                var node = _usageOrder.First;
+                while (node != null && IsProtected(node.Value))
+                    node = node.Next;
+                // 残りがすべて保護対象の場合は eviction を諦める
+                if (node == null) break;
+                var oldestKey = node.Value;
+                _usageOrder.Remove(node);
                 if (_singleImageCache.TryRemove(oldestKey, out var oldEntry))
                 {
                     _currentCacheSize -= EstimateBitmapSize(oldEntry.Bitmap);
