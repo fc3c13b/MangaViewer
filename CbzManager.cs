@@ -393,15 +393,14 @@ namespace MangaViewer
                 return false;
 
             // "current" トリガーの場合、同じ CBZ を先読みタスクが展開中であれば
-            // セマフォを競合させず、先読み完了を待ってから進む
+            // そのタスクをキャンセルして表示用展開を優先させる。
+            // 旧実装: Thread.Sleep(200) ループで最大 120 秒 UI スレッドを凍結していた。
             if (string.Equals(trigger, "current", StringComparison.OrdinalIgnoreCase))
             {
-                var waitDeadline = DateTime.UtcNow.AddSeconds(120);
-                while (_preloadCoordinator.IsExtractionPending(cacheDir) && DateTime.UtcNow < waitDeadline)
+                if (_preloadCoordinator.IsExtractionPending(cacheDir))
                 {
-                    if (CbzCacheHelper.IsCacheReady(cacheDir))
-                        return false; // 先読みが先に完了した
-                    System.Threading.Thread.Sleep(200);
+                    StartupHandler.WriteStartupLog($"[CBZ] CancelPendingPreload for current: {Path.GetFileName(cbzPath)}");
+                    _preloadCoordinator.CancelPendingPreloadFor(cacheDir);
                 }
                 if (CbzCacheHelper.IsCacheReady(cacheDir))
                     return false;

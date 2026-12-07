@@ -331,6 +331,25 @@ namespace MangaViewer
             _pendingPreloads.ContainsKey(cacheDir);
 
         /// <summary>
+        /// 指定キャッシュディレクトリの先読みをキャンセルし、表示用展開を優先させる。
+        /// ユーザーが能動的にナビゲートした巻を先読みタスクが展開中のとき呼び出す。
+        /// nav CTS を更新することで先読みタスクに停止シグナルを送る。
+        /// </summary>
+        internal void CancelPendingPreloadFor(string cacheDir)
+        {
+            if (!_pendingPreloads.ContainsKey(cacheDir))
+                return;
+
+            // nav token をキャンセル・更新して先読みタスクに停止を伝える。
+            // 更新後トークンは今後の先読みで使われるため支障なし。
+            CancelAndRenewNavCts();
+
+            // IsExtractionPending が即 false を返すよう先行削除する。
+            // タスク側 finally でも同様に削除されるが競合を避けて即時化する。
+            _pendingPreloads.TryRemove(cacheDir, out _);
+        }
+
+        /// <summary>
         /// 現在コンテンツの先読みが完了した後、リスト下位コンテンツで
         /// 「次回表示時に実際に開く巻(LastCbzFile／先頭巻)」を順次バックグラウンド先読みする。
         /// ・対象巻の選定は表示ロジック(ImageLoader.Load)と完全に一致させる。
