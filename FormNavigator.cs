@@ -439,14 +439,23 @@ namespace MangaViewer
             int beforeIndex = form._cbzManager.ActiveCbxIndex;
             StartupHandler.WriteStartupLog($"[NAV] action=NavigateCbzNext before={beforeIndex} count={form._cbzManager.CbxFiles.Count}");
 
+            // ZipFile.OpenRead 等がバックグラウンドで数十秒かかる間も旧ページが表示され続けないよう
+            // await 前に即座に画面をクリアして視覚フィードバックを与える。
+            ClearDisplayForVolumeTransition(form);
+
             try
             {
                 if (!await form.SwitchToNextCbxAsync())
+                {
+                    // 切替失敗（最終巻など）→ 現在ページを復元
+                    DisplayImagesCore(form, form._currentIndex);
                     return;
+                }
             }
             catch (Exception ex)
             {
                 StartupHandler.WriteErrorLog($"[FormNavigator] NavigateCbzNext failed: {ex}");
+                DisplayImagesCore(form, form._currentIndex);
                 return;
             }
 
@@ -461,14 +470,23 @@ namespace MangaViewer
             int beforeIndex = form._cbzManager.ActiveCbxIndex;
             StartupHandler.WriteStartupLog($"[NAV] action=NavigateCbzPrev before={beforeIndex} count={form._cbzManager.CbxFiles.Count}");
 
+            // ZipFile.OpenRead 等がバックグラウンドで数十秒かかる間も旧ページが表示され続けないよう
+            // await 前に即座に画面をクリアして視覚フィードバックを与える。
+            ClearDisplayForVolumeTransition(form);
+
             try
             {
                 if (!await form.SwitchToPreviousCbxAsync())
+                {
+                    // 切替失敗（先頭巻など）→ 現在ページを復元
+                    DisplayImagesCore(form, form._currentIndex);
                     return;
+                }
             }
             catch (Exception ex)
             {
                 StartupHandler.WriteErrorLog($"[FormNavigator] NavigateCbzPrev failed: {ex}");
+                DisplayImagesCore(form, form._currentIndex);
                 return;
             }
 
@@ -503,6 +521,17 @@ namespace MangaViewer
         private static void DisplayImagesCore(Form1 form, int index)
         {
             UiBehaviorService.DisplayImagesCore(form, index);
+        }
+
+        /// <summary>
+        /// 巻切替の開始を即座に視覚フィードバックする。
+        /// バックグラウンド処理（ZipFile.OpenRead 等）が完了するまでの間、
+        /// 旧ページを表示し続けないよう空の画像リストで画面をクリアする。
+        /// </summary>
+        private static void ClearDisplayForVolumeTransition(Form1 form)
+        {
+            form._displayManager.ImagePaths = new System.Collections.Generic.List<string>();
+            form._displayManager.DisplayImages(0);
         }
     }
 }
