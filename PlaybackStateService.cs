@@ -98,9 +98,17 @@ namespace MangaViewer
                 preferredCbzFile = form._settings.LastViewedCbzFile;
             }
 
-            int? preferredVolIndex = (entry != null && entry.MaxReadVolIndex >= 0)
-                ? entry.MaxReadVolIndex
-                : null;
+            int? preferredVolIndex = null;
+            if (entry != null && entry.MaxReadVolIndex >= 0)
+            {
+                int maxVol = 0;
+                if (form._cbzManager != null && form._cbzManager.CbxFiles.Count > 0)
+                    maxVol = form._cbzManager.CbxFiles.Count;
+                else if (form._activeCjData != null && form._activeCjData.Folders.TryGetValue(folderPath, out var cjEntry))
+                    maxVol = cjEntry.CbzZipCount ?? 0;
+                
+                preferredVolIndex = Math.Min(entry.MaxReadVolIndex, Math.Max(0, maxVol - 1));
+            }
 
             return (preferredCbzFile, preferredVolIndex);
         }

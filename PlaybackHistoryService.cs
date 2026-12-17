@@ -155,6 +155,19 @@ namespace MangaViewer
         }
 
         /// <summary>
+        /// 既読巻数を実巻数でクランプして取得する。
+        /// </summary>
+        internal static PlaybackEntry? GetWithVolClamp(string folderPath, int maxVolCount)
+        {
+            var entry = Get(folderPath);
+            if (entry != null && entry.MaxReadVolIndex >= maxVolCount && maxVolCount > 0)
+            {
+                entry.MaxReadVolIndex = maxVolCount - 1;
+            }
+            return entry;
+        }
+
+        /// <summary>
         /// 候補リストの中から最も最近閲覧されたフォルダを返す。
         /// </summary>
         internal static string? GetMostRecentFolderPath(IEnumerable<string> candidateFolders)

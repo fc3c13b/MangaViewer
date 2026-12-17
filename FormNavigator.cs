@@ -43,7 +43,7 @@ namespace MangaViewer
                     int displayCount = cbz > 0 ? cbz : (entry.ImageCount ?? 0);
                     string ratingStr = entry.Rating >= 0 ? $"({entry.Rating})" : "[-]";
 
-                    var pb = PlaybackHistoryService.Get(folderPath);
+                    var pb = PlaybackHistoryService.GetWithVolClamp(folderPath, cbz > 0 ? cbz : (entry.ImageCount ?? 0));
                     string readStr;
                     if (pb != null && pb.MaxReadVolIndex >= 0)
                         readStr = $"[{pb.MaxReadVolIndex + 1}巻]";
