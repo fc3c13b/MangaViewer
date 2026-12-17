@@ -189,6 +189,17 @@ namespace MangaViewer
                 return;
             }
 
+            // R キー: RAR分割処理ダイアログ表示
+            if (!ctrl && !alt && key == Keys.R && !listBoxFocused)
+            {
+                e.Handled = true;
+                if (nav is Form1 form1)
+                {
+                    form1.ShowRarProcessDialog();
+                }
+                return;
+            }
+
             // 左右矢印キー: DisplayCount刁E��動（常にペ�Eジ送り�E�E
             if (!ctrl && !alt)
             {

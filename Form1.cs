@@ -1058,6 +1058,42 @@ namespace MangaViewer
             _listBoxScrollHelper?.ResetScrollAnimation();
         }
 
+        public void ShowRarProcessDialog()
+        {
+            if (string.IsNullOrEmpty(_currentFolder) || !Directory.Exists(_currentFolder))
+            {
+                MessageBox.Show(this, "フォルダが選択されていません。", "RAR分割処理", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            var items = RarProcessor.ScanRarFiles(_currentFolder);
+            if (items.Count == 0)
+            {
+                MessageBox.Show(this, "処理対象の RAR ファイルが見つかりません。\n（フォルダを2つ以上含む RAR ファイルのみ対象）", "RAR分割処理", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            using (var dialog = new RarProcessDialog(items))
+            {
+                var result = dialog.ShowDialog(this);
+                if (result == DialogResult.OK)
+                {
+                    // CJ 再構築・リスト更新
+                    if (IsRankDisplayMode && _activeCjData != null)
+                    {
+                        FormNavigator.BuildRankFiltered(this);
+                        if (_folderList.Count > 0 && _currentFolderIndex >= 0)
+                        {
+                            LoadAndSortImages(_folderList[_currentFolderIndex]);
+                            _displayManager.ImagePaths = _imagePaths;
+                            _displayManager.DisplayImages(_currentIndex);
+                        }
+                    }
+                    ScheduleWindowTitleUpdate();
+                }
+            }
+        }
+
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
