@@ -72,6 +72,15 @@ namespace MangaViewer
                 // 画像ロードのデバッグログは本番では無効化（全ロードで同期ファイル追記が発生し、
                 // 表示/先読みスレッドが競合してページ送りが遅くなるため）。調査時のみ true にする。
                 ImageService.SetDebugLogging(false);
+                // 縮小デコード（残課題E）: 表示（PictureBox Zoom）では画面解像度を超える画素は
+                // 見えないため、デコード時の長辺を画面高さに制限してデコード/コピー量を減らす。
+                try
+                {
+                    int screenHeight = Screen.PrimaryScreen?.Bounds.Height ?? 0;
+                    if (screenHeight > 0)
+                        form._imageService.MaxDecodeEdge = screenHeight;
+                }
+                catch { /* 画面情報取得失敗時は原寸デコード（無効）のまま */ }
                 LogWriter.WriteStartupLog("Form1 created OK");
                 // テスト用: エラーログにスタートアップ完了を出力してログ書き込み確認
                 LogWriter.WriteErrorLog("[Test] Startup complete. ErrorLog should contain this line.");
