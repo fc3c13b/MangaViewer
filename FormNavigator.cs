@@ -179,6 +179,7 @@ namespace MangaViewer
         {
             form._displayManager.ImagePaths = form._imagePaths;
             form._displayManager.DisplayImages(startIndex);
+            PlaybackStateService.OnPageDisplayed(form, startIndex);
 
             string infoText = BuildInfoText(form, startIndex);
             if (!string.IsNullOrEmpty(infoText))
@@ -448,19 +449,20 @@ namespace MangaViewer
                 if (!await form.SwitchToNextCbxAsync())
                 {
                     // 切替失敗（最終巻など）→ 現在ページを復元
-                    DisplayImagesCore(form, form._currentIndex);
+                    DisplayImages(form, form._currentIndex);
                     return;
                 }
             }
             catch (Exception ex)
             {
                 StartupHandler.WriteErrorLog($"[FormNavigator] NavigateCbzNext failed: {ex}");
-                DisplayImagesCore(form, form._currentIndex);
+                DisplayImages(form, form._currentIndex);
                 return;
             }
 
             StartupHandler.WriteStartupLog($"[NAV] after=NavigateCbzNext activeIndex={form._cbzManager.ActiveCbxIndex} file={Path.GetFileName(form._cbzManager.CbxFiles[form._cbzManager.ActiveCbxIndex])} imageCount={form._imagePaths.Count}");
-            DisplayImagesCore(form, 0);
+            DisplayImages(form, 0);
+            form.ScheduleWindowTitleUpdate();
         }
 
         public static async void NavigateCbzPrev(Form1 form)
@@ -479,19 +481,20 @@ namespace MangaViewer
                 if (!await form.SwitchToPreviousCbxAsync())
                 {
                     // 切替失敗（先頭巻など）→ 現在ページを復元
-                    DisplayImagesCore(form, form._currentIndex);
+                    DisplayImages(form, form._currentIndex);
                     return;
                 }
             }
             catch (Exception ex)
             {
                 StartupHandler.WriteErrorLog($"[FormNavigator] NavigateCbzPrev failed: {ex}");
-                DisplayImagesCore(form, form._currentIndex);
+                DisplayImages(form, form._currentIndex);
                 return;
             }
 
             StartupHandler.WriteStartupLog($"[NAV] after=NavigateCbzPrev activeIndex={form._cbzManager.ActiveCbxIndex} file={Path.GetFileName(form._cbzManager.CbxFiles[form._cbzManager.ActiveCbxIndex])} imageCount={form._imagePaths.Count}");
-            DisplayImagesCore(form, 0);
+            DisplayImages(form, 0);
+            form.ScheduleWindowTitleUpdate();
         }
 
         public static void StartSlideshow(Form1 form)

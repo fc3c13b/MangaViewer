@@ -44,8 +44,23 @@ namespace MangaViewer
             if (form == null) throw new ArgumentNullException(nameof(form));
             if (string.IsNullOrWhiteSpace(selectedFile)) return;
 
+            var mgr = form._cbzManager;
+            if (mgr == null) return;
+
+            if (mgr.ActiveCbxIndex >= 0 && mgr.ActiveCbxIndex < mgr.CbxFiles.Count
+                && string.Equals(mgr.CbxFiles[mgr.ActiveCbxIndex], selectedFile, StringComparison.OrdinalIgnoreCase))
+            {
+                if (form.IsCbzListVisible)
+                    form.HideCbzSelectDialog();
+                return;
+            }
+
             beforeLoad?.Invoke();
-            form._cbzManager?.LoadCbx(selectedFile);
+            mgr.LoadCbx(selectedFile);
+            CbzUiBridge.RefreshFromManager(form, mgr, resetIndex: true);
+            form.DisplayImages(0);
+            form.RememberCurrentPlaybackPosition();
+            form.ScheduleWindowTitleUpdate();
             form.HideCbzSelectDialog();
         }
 

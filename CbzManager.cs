@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
@@ -146,7 +146,7 @@ namespace MangaViewer
         /// スキャン済みの CBZ ファイルリストを渡して初期化する。
         /// ImageLoader が既に Directory.GetFiles を実行済みの場合に重複スキャンを防ぐ。
         /// </summary>
-        public bool InitializeForFolder(string folderPath, string? preferredCbzFile, IReadOnlyList<string> preScannedCbzFiles, bool forceReset = true)
+        public bool InitializeForFolder(string folderPath, string? preferredCbzFile, IReadOnlyList<string> preScannedCbzFiles, bool forceReset = true, int? preferredVolIndex = null)
         {
             StartupHandler.WriteStartupLog($"[CBZ] InitializeForFolder START folder={folderPath} forceReset={forceReset} (pre-scanned={preScannedCbzFiles.Count})");
 
@@ -167,7 +167,7 @@ namespace MangaViewer
                     .OrderBy(f => f, new CbzVolumeComparer())
                     .ToList();
 
-                return InitializeFromScannedFiles(folderPath, preferredCbzFile, cbzs, sw, 0, sw.ElapsedMilliseconds);
+                return InitializeFromScannedFiles(folderPath, preferredCbzFile, cbzs, sw, 0, sw.ElapsedMilliseconds, preferredVolIndex);
             }
             catch
             {
@@ -178,7 +178,7 @@ namespace MangaViewer
 
         /// <summary>スキャン済みリストから初期化する共通処理。</summary>
         private bool InitializeFromScannedFiles(string folderPath, string? preferredCbzFile, List<string> cbzs,
-            System.Diagnostics.Stopwatch sw, long scanMs, long tScanEnd)
+            System.Diagnostics.Stopwatch sw, long scanMs, long tScanEnd, int? preferredVolIndex = null)
         {
             if (cbzs.Count == 0)
                 return false;
@@ -187,11 +187,26 @@ namespace MangaViewer
             CbxFiles = cbzs;
             ActiveCbxIndex = 0;
 
+            int preferredIndex = -1;
             if (!string.IsNullOrWhiteSpace(preferredCbzFile))
             {
-                int preferredIndex = CbxFiles.FindIndex(x => string.Equals(x, preferredCbzFile, StringComparison.OrdinalIgnoreCase));
-                if (preferredIndex >= 0)
-                    ActiveCbxIndex = preferredIndex;
+                preferredIndex = CbxFiles.FindIndex(x => string.Equals(x, preferredCbzFile, StringComparison.OrdinalIgnoreCase));
+                if (preferredIndex < 0)
+                {
+                    string preferredFileName = Path.GetFileName(preferredCbzFile);
+                    if (!string.IsNullOrWhiteSpace(preferredFileName))
+                        preferredIndex = CbxFiles.FindIndex(x => string.Equals(Path.GetFileName(x), preferredFileName, StringComparison.OrdinalIgnoreCase));
+                }
+            }
+
+            if (preferredIndex >= 0)
+            {
+                ActiveCbxIndex = preferredIndex;
+            }
+            else if (preferredVolIndex.HasValue && preferredVolIndex.Value >= 0)
+            {
+                ActiveCbxIndex = Math.Clamp(preferredVolIndex.Value, 0, CbxFiles.Count - 1);
+                StartupHandler.WriteStartupLog($"[CBZ] LastCbzFile not found; fallback to MaxReadVolIndex={preferredVolIndex.Value} -> activeIndex={ActiveCbxIndex} file={Path.GetFileName(CbxFiles[ActiveCbxIndex])}");
             }
 
             RefreshCurrentImagePaths(extractEvenIfEmpty: true);

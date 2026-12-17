@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 
@@ -32,9 +32,9 @@ namespace MangaViewer
             return Math.Max(0, form._settings.LastViewedImageIndex);
         }
 
-        internal static void ApplyStartPosition(Form1 form)
+        internal static void ApplyStartPosition(Form1 form, bool forceRestore = false)
         {
-            if (!form._settings.StartFromLastViewedPosition)
+            if (!forceRestore && !form._settings.StartFromLastViewedPosition)
             {
                 form._currentIndex = 0;
                 return;
@@ -47,24 +47,111 @@ namespace MangaViewer
                 return;
             }
 
+            int maxIndex = Math.Max(0, form._imagePaths.Count - 1);
+
             PlaybackHistoryService.EnsureLoaded(form._settings);
             var entry = PlaybackHistoryService.Get(key);
             if (entry != null)
             {
-                int maxIndex = Math.Max(0, form._imagePaths.Count - 1);
                 form._currentIndex = Math.Clamp(Math.Max(0, entry.LastImageIndex), 0, maxIndex);
                 return;
             }
 
             // フォールバック: 旧 setting.json の値
-            if (form._settings.LastViewedImageIndexByTitle.TryGetValue(key, out int savedIndex))
+            if (TryGetTitleSettingInt(form._settings.LastViewedImageIndexByTitle, key, out int savedIndex))
             {
-                int maxIndex = Math.Max(0, form._imagePaths.Count - 1);
                 form._currentIndex = Math.Clamp(Math.Max(0, savedIndex), 0, maxIndex);
                 return;
             }
 
+            if (PathsEqual(key, form._settings.LastViewedFolderPath) && form._settings.LastViewedImageIndex > 0)
+            {
+                form._currentIndex = Math.Clamp(form._settings.LastViewedImageIndex, 0, maxIndex);
+                return;
+            }
+
             form._currentIndex = 0;
+        }
+
+        internal static (string? preferredCbzFile, int? preferredVolIndex) ResolveSavedVolume(Form1 form, string folderPath, bool forceRestore = false)
+        {
+            if ((!forceRestore && !form._settings.StartFromLastViewedPosition) || string.IsNullOrWhiteSpace(folderPath))
+                return (null, null);
+
+            PlaybackHistoryService.EnsureLoaded(form._settings);
+            var entry = PlaybackHistoryService.Get(folderPath);
+
+            string? preferredCbzFile = !string.IsNullOrWhiteSpace(entry?.LastCbzFile)
+                ? entry!.LastCbzFile
+                : null;
+
+            if (string.IsNullOrWhiteSpace(preferredCbzFile)
+                && TryGetTitleSettingString(form._settings.LastViewedCbzFileByTitle, folderPath, out string? settingsCbz))
+            {
+                preferredCbzFile = settingsCbz;
+            }
+
+            if (string.IsNullOrWhiteSpace(preferredCbzFile)
+                && PathsEqual(folderPath, form._settings.LastViewedFolderPath)
+                && !string.IsNullOrWhiteSpace(form._settings.LastViewedCbzFile))
+            {
+                preferredCbzFile = form._settings.LastViewedCbzFile;
+            }
+
+            int? preferredVolIndex = (entry != null && entry.MaxReadVolIndex >= 0)
+                ? entry.MaxReadVolIndex
+                : null;
+
+            return (preferredCbzFile, preferredVolIndex);
+        }
+
+        private static bool PathsEqual(string? left, string? right)
+        {
+            if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+                return false;
+
+            return string.Equals(
+                Path.TrimEndingDirectorySeparator(left.Trim()),
+                Path.TrimEndingDirectorySeparator(right.Trim()),
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool TryGetTitleSettingInt(Dictionary<string, int> dict, string key, out int value)
+        {
+            if (dict.TryGetValue(key, out value))
+                return true;
+
+            string normalized = Path.TrimEndingDirectorySeparator(key.Trim());
+            foreach (var kv in dict)
+            {
+                if (PathsEqual(kv.Key, normalized))
+                {
+                    value = kv.Value;
+                    return true;
+                }
+            }
+
+            value = 0;
+            return false;
+        }
+
+        private static bool TryGetTitleSettingString(Dictionary<string, string> dict, string key, out string? value)
+        {
+            if (dict.TryGetValue(key, out value) && !string.IsNullOrWhiteSpace(value))
+                return true;
+
+            string normalized = Path.TrimEndingDirectorySeparator(key.Trim());
+            foreach (var kv in dict)
+            {
+                if (PathsEqual(kv.Key, normalized) && !string.IsNullOrWhiteSpace(kv.Value))
+                {
+                    value = kv.Value;
+                    return true;
+                }
+            }
+
+            value = null;
+            return false;
         }
 
         internal static void RememberCurrent(Form1 form)
@@ -110,8 +197,12 @@ namespace MangaViewer
             if (string.IsNullOrWhiteSpace(key)) return;
 
             int activeVolIndex = -1;
+            string? lastCbzFile = null;
             if (form._cbzManager != null && form._cbzManager.CbxFiles.Count > 0)
+            {
                 activeVolIndex = Math.Clamp(form._cbzManager.ActiveCbxIndex, 0, form._cbzManager.CbxFiles.Count - 1);
+                lastCbzFile = form._cbzManager.CbxFiles[activeVolIndex];
+            }
 
             PlaybackHistoryService.EnsureLoaded(form._settings);
             PlaybackHistoryService.OnPageDisplayed(
@@ -119,7 +210,8 @@ namespace MangaViewer
                 displayedIndex,
                 form._settings.DisplayCount,
                 form._imagePaths.Count,
-                activeVolIndex);
+                activeVolIndex,
+                lastCbzFile);
         }
     }
 }

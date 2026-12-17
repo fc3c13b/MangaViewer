@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -22,13 +22,11 @@ namespace MangaViewer
         /// Load and sort images for the given folder.
         /// Now supports mixing direct images + CBZ contents as one unified list (TASK09.30).
         /// </summary>
-        public static void Load(Form1 form)
+        public static void Load(Form1 form, bool forceRestoreFromHistory = false)
         {
             string folderPath = form._currentFolder;
-            string? preferredCbzFile = null;
-
-            if (form._settings.StartFromLastViewedPosition && !string.IsNullOrWhiteSpace(folderPath))
-                form._settings.LastViewedCbzFileByTitle.TryGetValue(folderPath, out preferredCbzFile);
+            var (preferredCbzFile, preferredVolIndex) =
+                PlaybackStateService.ResolveSavedVolume(form, folderPath, forceRestoreFromHistory);
 
             if (form._folderService == null)
                 form._folderService = new FolderService(form._settings);
@@ -38,7 +36,7 @@ namespace MangaViewer
             if (baseImages == null) baseImages = new List<string>();
 
             // 2) Collect CBZ-based images (all volumes, in order)
-            List<string> cbzImages = GetCbzImagesForFolder(form, folderPath, preferredCbzFile);
+            List<string> cbzImages = GetCbzImagesForFolder(form, folderPath, preferredCbzFile, preferredVolIndex);
 
             // 3) Build unified list: direct images first, then CBZ contents
             form._imagePaths = new List<string>(baseImages.Count + cbzImages.Count);
@@ -51,7 +49,7 @@ namespace MangaViewer
             Log($"[ImageLoader] {folderPath}: baseImages={baseImages.Count} cbzImages={cbzImages.Count} total={form._imagePaths.Count}");
         }
 
-        private static List<string> GetCbzImagesForFolder(Form1 form, string folderPath, string? preferredCbzFile)
+        private static List<string> GetCbzImagesForFolder(Form1 form, string folderPath, string? preferredCbzFile, int? preferredVolIndex)
         {
             Log($"[CBZ] Start: {folderPath}");
 
@@ -129,7 +127,7 @@ namespace MangaViewer
             Log($"[CBZ] Calling InitializeForFolder...");
             // 設定（CBZ完全展開を待つか/進捗展開するか）を毎回反映する
             form._cbzManager.WaitForFullCbzDownload = form._settings.WaitForFullCbzDownload;
-            bool ok = form._cbzManager.InitializeForFolder(folderPath, preferredCbzFile, cbzFiles);
+            bool ok = form._cbzManager.InitializeForFolder(folderPath, preferredCbzFile, cbzFiles, forceReset: true, preferredVolIndex: preferredVolIndex);
             Log($"[CBZ] InitializeForFolder: ok={ok} CbxFiles.Count={form._cbzManager.CbxFiles.Count}");
 
             if (!ok || !form._cbzManager.CbxFiles.Any())

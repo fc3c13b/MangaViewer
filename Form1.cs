@@ -50,10 +50,10 @@ namespace MangaViewer
         // 起動時用: 差分同期を行わず、CJ をそのまま読み込む
         internal void LoadCjForParentForStartup(string parentFolder)
         {
-            LoadCjForParentInternal(parentFolder, autoCreate: true, syncOnLoad: false);
+            LoadCjForParentInternal(parentFolder, autoCreate: true, syncOnLoad: false, isStartup: true);
         }
 
-        private void LoadCjForParentInternal(string parentFolder, bool autoCreate, bool syncOnLoad)
+        private void LoadCjForParentInternal(string parentFolder, bool autoCreate, bool syncOnLoad, bool isStartup = false)
         {
             try
             {
@@ -94,7 +94,7 @@ namespace MangaViewer
                         BuildRankFilteredListFromActiveCj();
 
                     // Load and display images if folders exist and not during startup background init
-                    if (IsRankDisplayMode && _folderList.Count > 0 && _currentFolderIndex >= 0 && _initTask?.IsCompleted != false)
+                    if (!isStartup && IsRankDisplayMode && _folderList.Count > 0 && _currentFolderIndex >= 0 && _initTask?.IsCompleted != false)
                     {
                         LoadAndSortImages(_folderList[_currentFolderIndex]);
                         _displayManager.ImagePaths = _imagePaths;
@@ -260,52 +260,43 @@ namespace MangaViewer
         internal Settings _settings = new Settings();
         
         /// <summary>
-        /// 設定（StartupDisplayMode）に応じて、起動時に表示すべきコンテンツの
-        /// フォルダリスト上のインデックスを解決して返す。
-        /// 0 = リストの先頭から表示する
-        /// 1 = 前回最後に表示していたコンテンツを表示する（不明時はリスト先頭）
-        /// 2 = 評価値がついていないコンテンツを表示する（リスト上位を優先）
+        /// 起動時に表示すべきコンテンツのフォルダリスト上のインデックスを解決して返す。
+        /// StartupDisplayMode の設定に関わらず、常に前回表示していたフォルダを優先して復元する。
         /// </summary>
         internal int ResolveStartupFolderIndex()
         {
             if (_folderList.Count == 0) return 0;
 
-            var settings = SettingsManager.Load();
-            switch (settings.StartupDisplayMode)
-            {
-                case 1: // 前回最後に表示していたコンテンツ（不明時はリスト先頭）
-                {
-                    var last = settings.LastViewedFolderPath;
-                    int idx = string.IsNullOrEmpty(last) ? -1 : _folderList.IndexOf(last);
-                    return idx >= 0 ? idx : 0;
-                }
-                case 2: // 評価値がついていないコンテンツ（リスト上位優先）
-                {
-                    // 評価値は起動時に読み込んだ CJ データ（_activeCjData）がメモリ上に保持している。
-                    // フォルダごとにディスク（ローカルJSON / 書込テスト）へアクセスすると非常に遅いため、
-                    // メモリ上の CJ 評価値（Rating == -1 が未評価）で判定する。
-                    var folders = _activeCjData?.Folders;
-                    if (folders != null)
-                    {
-                        for (int i = 0; i < _folderList.Count; i++)
-                        {
-                            if (folders.TryGetValue(_folderList[i], out var entry) && entry.Rating == -1)
-                                return i;
-                        }
-                        return 0;
-                    }
+            PlaybackHistoryService.EnsureLoaded(_settings);
 
-                    // フォールバック: CJ データが無い場合のみ従来方式（ディスク参照）
-                    for (int i = 0; i < _folderList.Count; i++)
-                    {
-                        if (RatingService.ReadRating(_folderList[i]) == -1)
-                            return i;
-                    }
-                    return 0;
-                }
-                default: // 0: リストの先頭から
-                    return 0;
+            string? recentFromHistory = PlaybackHistoryService.GetMostRecentFolderPath(_folderList);
+            int idx = FindFolderIndexIgnoreCase(recentFromHistory);
+            if (idx >= 0)
+                return idx;
+
+            idx = FindFolderIndexIgnoreCase(_settings.LastViewedFolderPath);
+            if (idx >= 0)
+                return idx;
+
+            var diskSettings = SettingsManager.Load();
+            idx = FindFolderIndexIgnoreCase(diskSettings.LastViewedFolderPath);
+            return idx >= 0 ? idx : 0;
+        }
+
+        private int FindFolderIndexIgnoreCase(string? targetPath)
+        {
+            if (string.IsNullOrWhiteSpace(targetPath))
+                return -1;
+
+            string normalizedTarget = Path.TrimEndingDirectorySeparator(targetPath.Trim());
+            for (int i = 0; i < _folderList.Count; i++)
+            {
+                string candidate = Path.TrimEndingDirectorySeparator((_folderList[i] ?? string.Empty).Trim());
+                if (string.Equals(candidate, normalizedTarget, StringComparison.OrdinalIgnoreCase))
+                    return i;
             }
+
+            return -1;
         }
 
         /// <summary>
@@ -553,17 +544,17 @@ namespace MangaViewer
         }
 
 
-        internal void LoadAndSortImages(string folderPath)
+        internal void LoadAndSortImages(string folderPath, bool isStartup = false)
         {
             // フォルダ移動開始時に即キャンセル（古い currentIndex での遅延起動を防ぐ）
             _cbzManager?.CancelBackgroundListPreload();
             RememberCurrentPlaybackPosition();
             _currentFolder = folderPath;
-            ImageLoader.Load(this);
-            ApplyPlaybackStartPosition();
+            ImageLoader.Load(this, forceRestoreFromHistory: isStartup);
+            ApplyPlaybackStartPosition(forceRestore: isStartup);
         }
 
-        internal async Task<bool> LoadAndSortImagesAsync(string folderPath)
+        internal async Task<bool> LoadAndSortImagesAsync(string folderPath, bool isStartup = false)
         {
             int loadGeneration = System.Threading.Interlocked.Increment(ref _folderLoadGeneration);
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -575,7 +566,7 @@ namespace MangaViewer
             RememberCurrentPlaybackPosition();
             _currentFolder = folderPath;
 
-            await Task.Run(() => ImageLoader.Load(this)).ConfigureAwait(false);
+            await Task.Run(() => ImageLoader.Load(this, forceRestoreFromHistory: isStartup)).ConfigureAwait(false);
 
             sw.Stop();
 
@@ -588,7 +579,7 @@ namespace MangaViewer
 
             StartupHandler.WriteStartupLog($"[KEY-NAV] phase=load-finish gen={loadGeneration} result=applied elapsedMs={sw.ElapsedMilliseconds}");
 
-            ApplyPlaybackStartPosition();
+            ApplyPlaybackStartPosition(forceRestore: isStartup);
             return true;
         }
 
@@ -773,6 +764,7 @@ namespace MangaViewer
             try
             {
                 RememberCurrentPlaybackPosition();
+                PlaybackHistoryService.Save();
                 SettingsManager.Save(_settings);
             }
             catch
@@ -867,9 +859,9 @@ namespace MangaViewer
             return PlaybackStateService.GetRememberedIndex(this);
         }
 
-        internal void ApplyPlaybackStartPosition()
+        internal void ApplyPlaybackStartPosition(bool forceRestore = false)
         {
-            PlaybackStateService.ApplyStartPosition(this);
+            PlaybackStateService.ApplyStartPosition(this, forceRestore);
         }
 
         internal void RememberCurrentPlaybackPosition()

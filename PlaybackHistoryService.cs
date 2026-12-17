@@ -1,8 +1,9 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 
 namespace MangaViewer
 {
@@ -16,6 +17,14 @@ namespace MangaViewer
         private static Dictionary<string, PlaybackEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
         private static bool _loaded = false;
         private static bool _dirty = false;
+        private static Timer? _saveTimer;
+        private const int SaveDelayMs = 1500;
+
+        private static string NormalizeKey(string? folderPath)
+        {
+            if (string.IsNullOrWhiteSpace(folderPath)) return string.Empty;
+            return Path.TrimEndingDirectorySeparator(folderPath.Trim());
+        }
 
         private static readonly JsonSerializerOptions _jsonOptions = new()
         {
@@ -52,9 +61,11 @@ namespace MangaViewer
                     {
                         foreach (var prop in entriesEl.EnumerateObject())
                         {
+                            string key = NormalizeKey(prop.Name);
+                            if (string.IsNullOrEmpty(key)) continue;
                             var e = ParseEntry(prop.Value);
                             if (e != null)
-                                entries[prop.Name] = e;
+                                entries[key] = e;
                         }
                     }
                     StartupHandler.WriteStartupLog($"[PLAYBACK] loaded {entries.Count} entries from playback-history.json");
@@ -70,10 +81,10 @@ namespace MangaViewer
             int migrated = 0;
             foreach (var kv in settings.LastViewedImageIndexByTitle)
             {
-                string folder = kv.Key;
-                if (string.IsNullOrWhiteSpace(folder)) continue;
+                string folder = NormalizeKey(kv.Key);
+                if (string.IsNullOrEmpty(folder)) continue;
 
-                settings.LastViewedCbzFileByTitle.TryGetValue(folder, out string? cbz);
+                settings.LastViewedCbzFileByTitle.TryGetValue(kv.Key, out string? cbz);
                 entries[folder] = new PlaybackEntry
                 {
                     LastImageIndex = Math.Max(0, kv.Value),
@@ -134,31 +145,81 @@ namespace MangaViewer
 
         internal static PlaybackEntry? Get(string folderPath)
         {
-            if (string.IsNullOrWhiteSpace(folderPath)) return null;
+            string key = NormalizeKey(folderPath);
+            if (string.IsNullOrEmpty(key)) return null;
             lock (_lock)
             {
-                _entries.TryGetValue(folderPath, out var e);
+                _entries.TryGetValue(key, out var e);
                 return e;
+            }
+        }
+
+        /// <summary>
+        /// 候補リストの中から最も最近閲覧されたフォルダを返す。
+        /// </summary>
+        internal static string? GetMostRecentFolderPath(IEnumerable<string> candidateFolders)
+        {
+            if (candidateFolders == null) return null;
+
+            lock (_lock)
+            {
+                string? bestFolder = null;
+                long bestTimestamp = 0;
+
+                foreach (var candidate in candidateFolders)
+                {
+                    string key = NormalizeKey(candidate);
+                    if (string.IsNullOrEmpty(key)) continue;
+
+                    if (_entries.TryGetValue(key, out var entry) && entry.LastOpenedAt > bestTimestamp)
+                    {
+                        bestTimestamp = entry.LastOpenedAt;
+                        bestFolder = candidate;
+                    }
+                }
+
+                return bestFolder;
             }
         }
 
         // ===== 更新（ページ表示時）=====
 
         /// <summary>
-        /// ページを表示するたびに呼び出す。maxReachedIndex を更新する。
+        /// ページを表示するたびに呼び出す。現在位置・最大到達ページ・既読巻数を更新し、デバウンス保存する。
         /// </summary>
-        internal static void OnPageDisplayed(string folderPath, int displayedIndex, int displayCount, int totalImages, int activeVolIndex)
+        internal static void OnPageDisplayed(
+            string folderPath,
+            int displayedIndex,
+            int displayCount,
+            int totalImages,
+            int activeVolIndex,
+            string? lastCbzFile = null)
         {
-            if (string.IsNullOrWhiteSpace(folderPath) || totalImages <= 0) return;
+            string key = NormalizeKey(folderPath);
+            if (string.IsNullOrEmpty(key) || totalImages <= 0) return;
 
-            int reachedIndex = displayedIndex + displayCount - 1;
+            int normalizedDisplayedIndex = Math.Max(0, displayedIndex);
+            int reachedIndex = normalizedDisplayedIndex + Math.Max(1, displayCount) - 1;
 
             lock (_lock)
             {
-                if (!_entries.TryGetValue(folderPath, out var entry))
+                if (!_entries.TryGetValue(key, out var entry))
                     entry = new PlaybackEntry();
 
                 bool changed = false;
+
+                if (entry.LastImageIndex != normalizedDisplayedIndex)
+                {
+                    entry.LastImageIndex = normalizedDisplayedIndex;
+                    changed = true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(lastCbzFile) &&
+                    !string.Equals(entry.LastCbzFile, lastCbzFile, StringComparison.OrdinalIgnoreCase))
+                {
+                    entry.LastCbzFile = lastCbzFile;
+                    changed = true;
+                }
 
                 if (reachedIndex > entry.MaxReachedIndex)
                 {
@@ -186,12 +247,22 @@ namespace MangaViewer
                     changed = true;
                 }
 
+                long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                if (entry.LastOpenedAt != nowMs)
+                {
+                    entry.LastOpenedAt = nowMs;
+                    changed = true;
+                }
+
                 if (changed)
                 {
-                    _entries[folderPath] = entry;
+                    _entries[key] = entry;
                     _dirty = true;
                 }
             }
+
+            if (_dirty)
+                ScheduleSave();
         }
 
         // ===== 更新（フォルダ離脱時）=====
@@ -202,11 +273,12 @@ namespace MangaViewer
         internal static void OnFolderLeave(string folderPath, int lastIndex, string lastCbzFile,
             int activeVolIndex, int totalImages)
         {
-            if (string.IsNullOrWhiteSpace(folderPath)) return;
+            string key = NormalizeKey(folderPath);
+            if (string.IsNullOrEmpty(key)) return;
 
             lock (_lock)
             {
-                if (!_entries.TryGetValue(folderPath, out var entry))
+                if (!_entries.TryGetValue(key, out var entry))
                     entry = new PlaybackEntry();
 
                 entry.LastImageIndex = Math.Max(0, lastIndex);
@@ -224,7 +296,7 @@ namespace MangaViewer
                 if (!entry.IsCompleted && entry.TotalImages > 0 && entry.MaxReachedIndex >= entry.TotalImages - 1)
                     entry.IsCompleted = true;
 
-                _entries[folderPath] = entry;
+                _entries[key] = entry;
                 _dirty = true;
             }
 
@@ -233,10 +305,22 @@ namespace MangaViewer
 
         // ===== 保存 =====
 
+        private static void ScheduleSave()
+        {
+            lock (_lock)
+            {
+                _saveTimer?.Dispose();
+                _saveTimer = new Timer(_ => Save(), null, SaveDelayMs, Timeout.Infinite);
+            }
+        }
+
         internal static void Save()
         {
             lock (_lock)
             {
+                _saveTimer?.Dispose();
+                _saveTimer = null;
+
                 if (!_dirty) return;
 
                 try
@@ -248,8 +332,10 @@ namespace MangaViewer
                     };
                     string dir = Path.GetDirectoryName(AppPaths.PlaybackHistoryFilePath)!;
                     Directory.CreateDirectory(dir);
-                    File.WriteAllText(AppPaths.PlaybackHistoryFilePath,
-                        JsonSerializer.Serialize(obj, _jsonOptions));
+                    string json = JsonSerializer.Serialize(obj, _jsonOptions);
+                    string tempPath = AppPaths.PlaybackHistoryFilePath + ".tmp";
+                    File.WriteAllText(tempPath, json);
+                    File.Move(tempPath, AppPaths.PlaybackHistoryFilePath, overwrite: true);
                     _dirty = false;
                 }
                 catch (Exception ex)

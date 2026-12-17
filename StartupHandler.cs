@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -120,13 +120,12 @@ namespace MangaViewer
                     {
                         WriteStartupLog($"[Startup] Final OK path: DBList={form._folderList.Count}");
 
-                        // 設定（StartupDisplayMode）に従って起動時の表示位置を決定する。
-                        // 0=リスト先頭 / 1=前回表示（不明時は先頭） / 2=未評価（上位優先）
+                        // 起動時は StartupDisplayMode の設定に関わらず、前回フォルダ＋巻＋ページを復元する。
                         form._currentFolderIndex = form.ResolveStartupFolderIndex();
 
                         string selectedFolder = EnsureValidFolderIndex(form);
 
-                        await form.LoadAndSortImagesAsync(selectedFolder).ConfigureAwait(false);
+                        await form.LoadAndSortImagesAsync(selectedFolder, isStartup: true).ConfigureAwait(false);
 
                         InvokeIfSafe(form, () =>
                         {
@@ -136,11 +135,10 @@ namespace MangaViewer
                             form.PerformLayout();
                             form.UpdateLayout();
 
-                            form._displayManager.DisplayImages(form._currentIndex);
-                            if (listBoxFoldersSafe(form, out var lb))
+                            if (listBoxFoldersSafe(form, out var lb) && form._currentFolderIndex >= 0 && form._currentFolderIndex < lb.Items.Count)
                                 lb.SelectedIndex = form._currentFolderIndex;
-                            form.ScheduleNavigationCbzPreload();
-                            form.UpdateInfoLabelBase("初期化完了", "startup:done");
+
+                            form.DisplayImages(form._currentIndex);
                             form.ScheduleWindowTitleUpdate();
                         });
                     }

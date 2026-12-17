@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Windows.Forms;
 
@@ -93,7 +93,7 @@ namespace MangaViewer
         internal static string BuildDisplayInfoText(Form1 form)
         {
             string folderDisplay = BuildFolderDisplayWithCbz(form);
-            string infoText = form._displayManager.GetInfoText(form._currentFolder, form._currentFolderIndex, form._folderService!.entries);
+            string infoText = form._displayManager.GetInfoText(form._currentFolder, form._currentFolderIndex, form._folderService?.entries);
             if (!string.IsNullOrEmpty(infoText))
                 return $"[{folderDisplay}] {infoText.TrimStart()}";
 
