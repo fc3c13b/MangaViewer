@@ -78,13 +78,15 @@ namespace MangaViewer
             return $"{cleanBase} 第{volumeNumber:D2}巻.zip";
         }
 
-        public static List<(string folderPath, int volumeNumber)> FindVolumeFolders(string rootPath)
+        public static List<(string folderPath, int volumeNumber)> FindVolumeFolders(string rootPath, bool recursive = false)
         {
             var result = new List<(string, int)>();
             if (!System.IO.Directory.Exists(rootPath))
                 return result;
 
-            var dirs = System.IO.Directory.GetDirectories(rootPath);
+            var searchOption = recursive ? System.IO.SearchOption.AllDirectories : System.IO.SearchOption.TopDirectoryOnly;
+            var dirs = System.IO.Directory.GetDirectories(rootPath, "*", searchOption);
+            
             foreach (var dir in dirs)
             {
                 string folderName = System.IO.Path.GetFileName(dir);

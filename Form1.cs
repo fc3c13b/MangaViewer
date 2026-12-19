@@ -1060,13 +1060,16 @@ namespace MangaViewer
 
         public void ShowRarProcessDialog()
         {
+            StartupHandler.WriteStartupLog($"[RarProcess] ShowRarProcessDialog called, _currentFolder={_currentFolder}");
             if (string.IsNullOrEmpty(_currentFolder) || !Directory.Exists(_currentFolder))
             {
+                StartupHandler.WriteStartupLog($"[RarProcess] Folder invalid or empty");
                 MessageBox.Show(this, "フォルダが選択されていません。", "RAR分割処理", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
             var items = RarProcessor.ScanRarFiles(_currentFolder);
+            StartupHandler.WriteStartupLog($"[RarProcess] ScanRarFiles returned {items.Count} items");
             if (items.Count == 0)
             {
                 MessageBox.Show(this, "処理対象の RAR ファイルが見つかりません。\n（フォルダを2つ以上含む RAR ファイルのみ対象）", "RAR分割処理", MessageBoxButtons.OK, MessageBoxIcon.Information);

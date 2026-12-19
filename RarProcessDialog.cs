@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -63,6 +64,7 @@ namespace MangaViewer
                 ReadOnly = false,
                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
                 EnableHeadersVisualStyles = false,
+                VirtualMode = true,
                 ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
                 {
                     BackColor = Color.FromArgb(50, 50, 50),
@@ -226,7 +228,7 @@ namespace MangaViewer
                 {
                     var item = _items[p.current - 1];
                     item.Status = p.status;
-                    _grid.InvalidateRow(p.current - 1);
+                    _grid.Invalidate();
                 }
                 _labelInfo.Text = $"[{p.current}/{p.total}] {p.fileName} - {p.status}";
             });
@@ -236,9 +238,42 @@ namespace MangaViewer
                 _processTask = RarProcessor.ProcessSelectedAsync(_items, progress, _cts.Token);
                 await _processTask;
                 
+                _grid.Invalidate();
+                
                 if (!_cts.Token.IsCancellationRequested)
                 {
                     _labelInfo.Text = "すべて完了しました。";
+                    
+                    // 処理完了したアイテムのRARファイルを削除するか確認
+                    var successItems = _items.Where(i => i.Status == "完了").ToList();
+                    if (successItems.Any())
+                    {
+                        var result = MessageBox.Show(
+                            $"処理が完了しました。\n\n元のRARファイル（{successItems.Count}個）を削除しますか？",
+                            "RARファイルの削除",
+                            MessageBoxButtons.YesNo,
+                            MessageBoxIcon.Question);
+                        
+                        if (result == DialogResult.Yes)
+                        {
+                            foreach (var item in successItems)
+                            {
+                                try
+                                {
+                                    if (File.Exists(item.RarPath))
+                                    {
+                                        File.Delete(item.RarPath);
+                                        StartupHandler.WriteStartupLog($"[RarProcessDialog] RAR削除完了: {item.RarPath}");
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    StartupHandler.WriteErrorLog($"[RarProcessDialog] RAR削除失敗: {item.RarPath} - {ex.Message}");
+                                }
+                            }
+                        }
+                    }
+                    
                     _btnCancel.Text = "閉じる";
                     _btnCancel.Click -= (s, ev) => { };
                     _btnCancel.Click += (s, ev) => { this.DialogResult = DialogResult.OK; this.Close(); };
