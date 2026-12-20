@@ -41,18 +41,18 @@ namespace MangaViewer
                     string folderName = Path.GetFileName(folderPath);
                     int cbz = entry.CbzZipCount ?? 0;
                     int displayCount = cbz > 0 ? cbz : (entry.ImageCount ?? 0);
-                    string ratingStr = entry.Rating >= 0 ? $"({entry.Rating})" : "[-]";
+                    string ratingStr = entry.Rating >= 0 ? $"{entry.Rating}" : "-";
 
                     var pb = PlaybackHistoryService.GetWithVolClamp(folderPath, cbz > 0 ? cbz : (entry.ImageCount ?? 0));
                     string readStr;
                     if (pb != null && pb.MaxReadVolIndex >= 0)
-                        readStr = $"[{pb.MaxReadVolIndex + 1}巻]";
+                        readStr = $"{pb.MaxReadVolIndex + 1}巻";
                     else if (pb != null && pb.MaxReachedIndex > 0)
-                        readStr = $"[{pb.MaxReachedIndex + 1}P]";
+                        readStr = $"{pb.MaxReachedIndex + 1}P";
                     else
-                        readStr = "[-]";
+                        readStr = "-";
 
-                    form.listBoxFolders.Items.Add($"[{displayCount}]{readStr}{ratingStr} {folderName}");
+                    form.listBoxFolders.Items.Add($"{ratingStr}-{displayCount}-{readStr} {folderName}");
                 }
             }
 

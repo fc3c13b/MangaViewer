@@ -1081,10 +1081,26 @@ namespace MangaViewer
                 var result = dialog.ShowDialog(this);
                 if (result == DialogResult.OK)
                 {
-                    // CJ 再構築・リスト更新
-                    if (IsRankDisplayMode && _activeCjData != null)
+                    // RAR処理完了後、CJデータベースを再同期してフォルダリストを更新
+                    if (IsRankDisplayMode && _activeCjData != null && !string.IsNullOrEmpty(_activeCjParentFolder))
                     {
+                        // CJを再同期（差分更新）
+                        var (cjPath, syncedData, updated, added, removed) = CjService.SyncForParent(
+                            _activeCjParentFolder,
+                            _activeCjData,
+                            null // progressは使用しない
+                        );
+                        
+                        StartupHandler.WriteStartupLog(
+                            $"[RarProcess] CJ再同期完了: updated={updated}, added={added}, removed={removed}");
+                        
+                        // メモリ内のCJデータを更新
+                        _activeCjData = syncedData;
+                        
+                        // フォルダリストを再構築
                         FormNavigator.BuildRankFiltered(this);
+                        
+                        // 現在のフォルダの画像を再読み込み
                         if (_folderList.Count > 0 && _currentFolderIndex >= 0)
                         {
                             LoadAndSortImages(_folderList[_currentFolderIndex]);

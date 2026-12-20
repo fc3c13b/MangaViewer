@@ -24,7 +24,7 @@ namespace MangaViewer
             {
                 entry.Rating = rating;
                 int displayCount = entry.CbzZipCount ?? 0;
-                string ratingStr = rating >= 0 ? $"({rating})" : "[-]";
+                string ratingStr = rating >= 0 ? $"({rating})" : "[*]";
                 string folderName = Path.GetFileName(folderPath);
                 form.listBoxFolders.Items[idx] = $"[{displayCount}] {ratingStr} {folderName}";
                 return;
@@ -44,7 +44,7 @@ namespace MangaViewer
                 catch { }
             }
 
-            string fallbackRatingStr = rating >= 0 ? $"({rating})" : "[-]";
+            string fallbackRatingStr = rating >= 0 ? $"({rating})" : "[*]";
             form.listBoxFolders.Items[idx] = $"[{cbzCount}] {fallbackRatingStr} {folderOnlyName}";
         }
     }
