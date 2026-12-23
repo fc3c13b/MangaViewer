@@ -22,6 +22,8 @@ namespace MangaViewer
         public long UpdatedAt { get; set; } = 0;
         public bool IsNew { get; set; } = false;              // Key3検索で新規/更新されたフォルダ
         public bool IsReadComplete { get; set; } = false;     // 全ページ表示完了済み
+        public int MaxReadVolIndex { get; set; } = -1;        // 最後に読んだ巻インデックス（0から、-1=未読）
+        public int MaxReadIndex { get; set; } = -1;           // 最後に読んだページインデックス（0から、-1=未読）
     }
 
     /// <summary>
@@ -774,6 +776,7 @@ namespace MangaViewer
         /// <summary>
         /// CJを読み込み、存在しないエントリについて実際のフォルダーを検索してCJを更新。
         /// 戻り値: 構築された FolderEntry リスト（フィルタは適用済み）。
+        /// playback-history.json から既読情報をマージする。
         /// </summary>
         public List<FolderEntry> BuildFolderIndexWithCj(string rootPath)
         {
@@ -784,6 +787,29 @@ namespace MangaViewer
 
             // 30秒タイムアウト機構
             StartTimeout();
+
+            // playback-history.json を読み込み
+            PlaybackHistoryService.EnsureLoaded(_settings);
+
+            // 共通CJ読み込み
+            var commonCache = CjService.LoadCommonCache();
+            if (commonCache == null)
+            {
+                // 初回または読み込み失敗時は空の辞書を使用
+                commonCache = new Dictionary<string, CjService.CommonCacheEntry>();
+                // 読み込み失敗時はダイアログで警告
+                System.Windows.Forms.MessageBox.Show(
+                    "共通CJの読み込みに失敗しました。\n\nQ:\\MangaViewerCache\\ratings_common_cache.json\n\nネットワーク接続を確認してください。",
+                    "共通CJ読み込みエラー",
+                    System.Windows.Forms.MessageBoxButtons.OK,
+                    System.Windows.Forms.MessageBoxIcon.Warning);
+                StartupHandler.WriteStartupLog("[CommonCache] load failed, using empty cache");
+            }
+            else
+            {
+                // 読み込み成功時の確認（エラーログ用）
+                StartupHandler.WriteStartupLog($"[CommonCache] loaded entries={commonCache.Count}");
+            }
 
             // CJ読み込み（なしなら新規作成）
             CjRoot cjRoot = LoadCj(rootPath) ?? new CjRoot { ParentFolder = rootPath, Folders = new Dictionary<string, CjFolderEntry>() };
@@ -804,8 +830,26 @@ namespace MangaViewer
                     // タイムアウトチェック
                     if (_cts != null && _cts.IsCancellationRequested)
                     {
-                        Status("30秒経過のためフォルダスキャンを中止します（既存のデータで続行）");
-                        break;
+                        _cts.Dispose();
+                        _cts = null;
+
+                        var result = System.Windows.Forms.MessageBox.Show(
+                            "30秒経過しました。フォルダスキャンを続行しますか？",
+                            "スキャンタイムアウト",
+                            System.Windows.Forms.MessageBoxButtons.YesNo,
+                            System.Windows.Forms.MessageBoxIcon.Question);
+
+                        if (result == System.Windows.Forms.DialogResult.No)
+                        {
+                            Status("30秒経過のためフォルダスキャンを中止します（既存のデータで続行）");
+                            break;
+                        }
+                        else
+                        {
+                            // 続行を選択：新しい30秒タイマーを開始
+                            StartTimeout();
+                            Status("スキャンを続行します");
+                        }
                     }
 
                     try
@@ -834,6 +878,20 @@ namespace MangaViewer
                                 int cbzFileCount = cjEntry.CbzZipCount ?? 0;
                                 int rating = cjEntry.Rating;
 
+                                // playback-history.json から既読情報をマージ（CJに未登録の場合）
+                                if (cjEntry.MaxReadVolIndex < 0 || cjEntry.MaxReadIndex < 0)
+                                {
+                                    var playbackEntry = PlaybackHistoryService.Get(dir);
+                                    if (playbackEntry != null)
+                                    {
+                                        cjEntry.MaxReadVolIndex = Math.Max(cjEntry.MaxReadVolIndex, playbackEntry.MaxReadVolIndex);
+                                        cjEntry.MaxReadIndex = Math.Max(cjEntry.MaxReadIndex, playbackEntry.MaxReachedIndex);
+                                    }
+                                }
+
+                                // 共通CJにデータ追加・更新（後勝ち）
+                                UpdateCommonCache(commonCache, folderName, cjEntry);
+
                                 bool inRange = true;
                                 if (_settings.MinDisplayCount > 0 && imageCount < _settings.MinDisplayCount)
                                     inRange = false;
@@ -857,6 +915,17 @@ namespace MangaViewer
                                 else { cjEntry.ImageCount = ic; cjEntry.CbzZipCount = null; }
                                 cjEntry.Rating = r;
                                 cjEntry.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+                                // playback-history.json から既読情報をマージ
+                                var playbackEntry = PlaybackHistoryService.Get(dir);
+                                if (playbackEntry != null)
+                                {
+                                    cjEntry.MaxReadVolIndex = Math.Max(cjEntry.MaxReadVolIndex, playbackEntry.MaxReadVolIndex);
+                                    cjEntry.MaxReadIndex = Math.Max(cjEntry.MaxReadIndex, playbackEntry.MaxReachedIndex);
+                                }
+
+                                // 共通CJにデータ追加・更新（後勝ち）
+                                UpdateCommonCache(commonCache, Path.GetFileName(rootPath), cjEntry);
 
                                 // 前回imageCountとの比較でisNew/isReadCompleteを判定
                                 int prevImageCount = cjEntry.ImageCount ?? 0;
@@ -898,7 +967,19 @@ namespace MangaViewer
                             };
                             if (cc > 0) { newEntry.CbzZipCount = cc; newEntry.ImageCount = null; }
                             else { newEntry.ImageCount = ic; newEntry.CbzZipCount = null; }
+
+                            // playback-history.json から既読情報をマージ
+                            var playbackEntry = PlaybackHistoryService.Get(dir);
+                            if (playbackEntry != null)
+                            {
+                                newEntry.MaxReadVolIndex = playbackEntry.MaxReadVolIndex;
+                                newEntry.MaxReadIndex = playbackEntry.MaxReachedIndex;
+                            }
+
                             cjRoot.Folders[dir] = newEntry;
+
+                            // 共通CJにデータ追加・更新（後勝ち）
+                            UpdateCommonCache(commonCache, Path.GetFileName(rootPath), newEntry);
 
                             // フィルタ適用
                             bool inRange3 = true;
@@ -926,6 +1007,23 @@ namespace MangaViewer
 
                 // CJを保存
                 SaveCj(rootPath, cjRoot);
+
+                // 共通CJを保存
+                bool commonCacheOk = CjService.SaveCommonCache(commonCache);
+                if (!commonCacheOk)
+                {
+                    // 保存失敗時はダイアログ表示
+                    System.Windows.Forms.MessageBox.Show(
+                        "共通CJの保存に失敗しました。\n\nQ:\\MangaViewerCache\ratings_common_cache.json\n\nネットワーク接続を確認してください。",
+                        "共通CJ保存エラー",
+                        System.Windows.Forms.MessageBoxButtons.OK,
+                        System.Windows.Forms.MessageBoxIcon.Warning);
+                    StartupHandler.WriteStartupLog("[CommonCache] save failed");
+                }
+                else
+                {
+                    StartupHandler.WriteStartupLog($"[CommonCache] saved entries={commonCache.Count}");
+                }
             }
             catch { /* スキャン失敗時は既存entriesを返す */ }
 
@@ -933,6 +1031,23 @@ namespace MangaViewer
             RatingService.FlushReadOnlyCache();
 
             return entries;
+        }
+
+        /// <summary>
+        /// 共通CJにデータを追加・更新（後勝ち）。
+        /// </summary>
+        private static void UpdateCommonCache(
+            Dictionary<string, CjService.CommonCacheEntry> commonCache,
+            string titleName, CjFolderEntry cjEntry)
+        {
+            var entry = new CjService.CommonCacheEntry
+            {
+                MaxReadVolIndex = cjEntry.MaxReadVolIndex,
+                MaxReadIndex = cjEntry.MaxReadIndex,
+                Rating = cjEntry.Rating,
+                UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            };
+            commonCache[titleName] = entry;
         }
 
         /// <summary>

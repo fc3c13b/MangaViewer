@@ -200,6 +200,14 @@ namespace MangaViewer
                 return;
             }
 
+            // C キー: 共通CJキャッシュ管理ダイアログ表示
+            if (!ctrl && !alt && key == Keys.C && !listBoxFocused)
+            {
+                e.Handled = true;
+                nav.ShowCommonCacheDialog();
+                return;
+            }
+
             // 左右矢印キー: DisplayCount刁E��動（常にペ�Eジ送り�E�E
             if (!ctrl && !alt)
             {

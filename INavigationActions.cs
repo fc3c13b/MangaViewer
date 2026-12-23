@@ -54,5 +54,8 @@ namespace MangaViewer
 
            // 既存 CJ を読み込んでオンメモリ保持（キー3用、DBリストモード時）
            void LoadCjForParent(string parentFolder);
+
+            // 共通CJキャッシュ管理ダイアログ（キー C 用）
+            void ShowCommonCacheDialog();
      }
 }

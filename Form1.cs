@@ -122,6 +122,46 @@ namespace MangaViewer
             }
         }
 
+        /// <summary>
+        /// 共通CJ（ratings_common_cache.json）を現在の _activeCjData から更新・保存する。
+        /// SyncCjForParentAsync / CreateCjForParentAsync から呼び出す。
+        /// </summary>
+        private void UpdateAndSaveCommonCache()
+        {
+            try
+            {
+                if (_activeCjData?.Folders == null) return;
+
+                var commonCache = CjService.LoadCommonCache() ?? new Dictionary<string, CjService.CommonCacheEntry>();
+
+                foreach (var kvp in _activeCjData.Folders)
+                {
+                    string folderName = System.IO.Path.GetFileName(kvp.Key);
+                    var cjEntry = kvp.Value;
+
+                    // 評価値が未設定の場合は共通CJを更新しない（既存値を保持）
+                    if (cjEntry.Rating == -1)
+                        continue;
+
+                    commonCache[folderName] = new CjService.CommonCacheEntry
+                    {
+                        MaxReadVolIndex = cjEntry.MaxReadVolIndex,
+                        MaxReadIndex = cjEntry.MaxReadIndex,
+                        Rating = cjEntry.Rating,
+                        UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                    };
+                }
+
+                bool ok = CjService.SaveCommonCache(commonCache);
+                StartupHandler.WriteStartupLog(
+                    $"[CommonCache] Updated and saved: count={commonCache.Count}, success={ok}");
+            }
+            catch (Exception ex)
+            {
+                StartupHandler.WriteErrorLog($"[CommonCache] Failed to update: {ex}");
+            }
+        }
+
         private async Task SyncCjForParentAsync(string parentFolder, CjRoot existing)
         {
             var progressDialog = new CjProgressDialog(parentFolder);
@@ -160,6 +200,9 @@ namespace MangaViewer
                     _displayManager.ImagePaths = _imagePaths;
                     _displayManager.DisplayImages(_currentIndex);
                 }
+
+                // 共通CJを更新・保存
+                UpdateAndSaveCommonCache();
 
                 _settings.LastRootFolder = parentFolder;
                 SettingsManager.Save(_settings);
@@ -218,6 +261,9 @@ namespace MangaViewer
                     _displayManager.ImagePaths = _imagePaths;
                     _displayManager.DisplayImages(_currentIndex);
                 }
+
+                // 共通CJを更新・保存
+                UpdateAndSaveCommonCache();
 
                 _settings.LastRootFolder = parentFolder;
                 SettingsManager.Save(_settings);
@@ -742,7 +788,11 @@ namespace MangaViewer
             // Priority 1: Green for read-complete folders (check via _activeCjData if possible)
             if (_activeCjData?.Folders != null)
             {
-                foreach (var kvp in _activeCjData.Folders)
+                // スナップショットを取得（スレッドセーフな列挙）
+                var folders = _activeCjData.Folders;
+                var snapshot = new Dictionary<string, CjFolderEntry>(folders, folders.Comparer);
+                
+                foreach (var kvp in snapshot)
                 {
                     string entryName = System.IO.Path.GetFileName(kvp.Key);
                     if (entryName == folderName && kvp.Value.IsReadComplete)
@@ -1090,16 +1140,16 @@ namespace MangaViewer
                             _activeCjData,
                             null // progressは使用しない
                         );
-                        
+
                         StartupHandler.WriteStartupLog(
                             $"[RarProcess] CJ再同期完了: updated={updated}, added={added}, removed={removed}");
-                        
+
                         // メモリ内のCJデータを更新
                         _activeCjData = syncedData;
-                        
+
                         // フォルダリストを再構築
                         FormNavigator.BuildRankFiltered(this);
-                        
+
                         // 現在のフォルダの画像を再読み込み
                         if (_folderList.Count > 0 && _currentFolderIndex >= 0)
                         {
@@ -1110,6 +1160,16 @@ namespace MangaViewer
                     }
                     ScheduleWindowTitleUpdate();
                 }
+            }
+        }
+
+        public void ShowCommonCacheDialog()
+        {
+            var data = CjService.LoadCommonCache() ?? new Dictionary<string, CjService.CommonCacheEntry>();
+            
+            using (var dialog = new CommonCacheDialog(data))
+            {
+                dialog.ShowDialog(this);
             }
         }
 
