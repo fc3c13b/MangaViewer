@@ -1,4 +1,6 @@
 {
+    "terminal.integrated.shell.windows": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    "terminal.integrated.defaultProfile.windows": "PowerShell",
     "chat.tools.terminal.autoApprove": {
         "/^dotnet build \"MangaViewer\\.Android\\\\MangaViewer\\.Android\\.csproj\" -f net10\\.0-android -nologo$/": {
             "approve": true,
