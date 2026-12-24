@@ -331,10 +331,6 @@ namespace MangaViewer
 
                 if (doc.RootElement.TryGetProperty("parentFolder", out var pf))
                     root.ParentFolder = pf.GetString() ?? "";
-                if (doc.RootElement.TryGetProperty("cjVersion", out var sv) && sv.ValueKind == JsonValueKind.Number)
-                    root.SharedVersion = sv.GetInt64();
-                if (doc.RootElement.TryGetProperty("localVersion", out var lv) && lv.ValueKind == JsonValueKind.Number)
-                    root.LocalVersion = lv.GetInt64();
                 if (doc.RootElement.TryGetProperty("lastWriter", out var lw) && lw.ValueKind == JsonValueKind.String)
                     root.LastWriter = lw.GetString() ?? "";
                 if (doc.RootElement.TryGetProperty("savedAtUtcMs", out var sa) && sa.ValueKind == JsonValueKind.Number)
@@ -385,32 +381,42 @@ namespace MangaViewer
                 string localPath = AppPaths.GetCacheFilePath(parentFolder);
                 string sharedPath = GetSharedCacheFilePath(parentFolder);
 
-                var localExisting = LoadCjFromFile(localPath);
-                var sharedExisting = TryLoadShared(sharedPath, out bool sharedReadable);
-
-                long baseShared = Math.Max(cjRoot.SharedVersion, Math.Max(localExisting?.SharedVersion ?? 0, sharedExisting?.SharedVersion ?? 0));
                 cjRoot.SavedAtUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 cjRoot.LastWriter = writerId;
 
+                bool localOk = TryWriteAtomic(localPath, cjRoot, makeConflictCopy: false);
+
+                bool sharedOk = false;
+                var sharedExisting = TryLoadShared(sharedPath, out bool sharedReadable);
+                long sharedBeforeWrite = GetFileLastWriteUtcMs(sharedPath);
+                long expectedSharedTs = cjRoot.SharedFileTimestampUtcMs;
+
                 if (sharedReadable)
                 {
-                    cjRoot.SharedVersion = Math.Max(1, baseShared + 1);
-                    cjRoot.LocalVersion = 0;
+                    bool canWriteShared = true;
+                    if (expectedSharedTs <= 0 && sharedExisting != null)
+                    {
+                        canWriteShared = false;
+                        StartupHandler.WriteStartupLog($"[CJ-SYNC] skip shared write: shared appeared after load path={sharedPath}");
+                    }
+                    else if (expectedSharedTs > 0 && expectedSharedTs != sharedBeforeWrite)
+                    {
+                        canWriteShared = false;
+                        StartupHandler.WriteStartupLog($"[CJ-SYNC] skip shared write: shared changed by another writer path={sharedPath} expectedTs={expectedSharedTs} actualTs={sharedBeforeWrite}");
+                    }
+
+                    if (canWriteShared)
+                    {
+                        sharedOk = TryWriteAtomic(sharedPath, cjRoot, makeConflictCopy: false);
+                    }
                 }
-                else
-                {
-                    long baseLocal = Math.Max(cjRoot.LocalVersion, localExisting?.LocalVersion ?? 0);
-                    cjRoot.LocalVersion = Math.Max(1, baseLocal + 1);
-                    if (cjRoot.SharedVersion <= 0)
-                        cjRoot.SharedVersion = Math.Max(1, baseShared);
-                }
 
-                EnsureVersionDefaults(cjRoot);
+                cjRoot.SharedFileTimestampUtcMs = sharedOk
+                    ? GetFileLastWriteUtcMs(sharedPath)
+                    : sharedBeforeWrite;
+                cjRoot.LocalFileTimestampUtcMs = localOk ? GetFileLastWriteUtcMs(localPath) : cjRoot.LocalFileTimestampUtcMs;
 
-                bool localOk = TryWriteAtomic(localPath, cjRoot, makeConflictCopy: false);
-                bool sharedOk = sharedReadable && TryWriteAtomic(sharedPath, cjRoot, makeConflictCopy: false);
-
-                StartupHandler.WriteStartupLog($"[CJ-SYNC] write local={(localOk ? "ok" : "ng")} shared={(sharedOk ? "ok" : "ng")} sharedVer={cjRoot.SharedVersion} localVer={cjRoot.LocalVersion}");
+                StartupHandler.WriteStartupLog($"[CJ-SYNC] write local={(localOk ? "ok" : "ng")} shared={(sharedOk ? "ok" : "ng")} localTs={cjRoot.LocalFileTimestampUtcMs} sharedTs={cjRoot.SharedFileTimestampUtcMs}");
             }
         }
 
@@ -426,32 +432,85 @@ namespace MangaViewer
 
             var local = LoadCjFromFile(localPath);
             var shared = TryLoadShared(sharedPath, out bool sharedReadable);
+            long localTs = GetFileLastWriteUtcMs(localPath);
+            long sharedTs = GetFileLastWriteUtcMs(sharedPath);
 
             StartupHandler.WriteStartupLog($"[CJ-SYNC] read local={(local != null ? "ok" : "ng")} shared={(shared != null ? "ok" : "ng")}");
 
             if (local == null && shared == null)
                 return null;
 
-            if (local != null) EnsureVersionDefaults(local);
-            if (shared != null) EnsureVersionDefaults(shared);
+            if (local != null && shared == null)
+            {
+                local.LocalFileTimestampUtcMs = localTs;
+                local.SharedFileTimestampUtcMs = 0;
+                return (localPath, local);
+            }
 
-            var winner = SelectWinner(local, shared);
-            if (winner == null)
-                return null;
+            if (shared != null && local == null)
+            {
+                var localBase = CloneCj(shared);
+                bool copied = TryWriteAtomic(localPath, localBase, makeConflictCopy: false);
+                localBase.LocalFileTimestampUtcMs = copied ? GetFileLastWriteUtcMs(localPath) : 0;
+                localBase.SharedFileTimestampUtcMs = sharedTs;
+                StartupHandler.WriteStartupLog($"[CJ-SYNC] local missing -> copied shared to local result={(copied ? "ok" : "ng")}");
+                return (localPath, localBase);
+            }
 
-            var selected = winner.Value;
+            if (local != null && shared != null && localTs < sharedTs)
+            {
+                var localBase = CloneCj(shared);
+                bool copied = TryWriteAtomic(localPath, localBase, makeConflictCopy: false);
+                localBase.LocalFileTimestampUtcMs = copied ? GetFileLastWriteUtcMs(localPath) : localTs;
+                localBase.SharedFileTimestampUtcMs = sharedTs;
+                StartupHandler.WriteStartupLog($"[CJ-SYNC] shared newer -> copied to local result={(copied ? "ok" : "ng")}");
+                return (localPath, localBase);
+            }
 
-            if (local == null && selected.Source == "shared")
-                TryWriteAtomic(localPath, selected.Data, makeConflictCopy: false);
-            else if (shared == null && sharedReadable && selected.Source == "local")
-                TryWriteAtomic(sharedPath, selected.Data, makeConflictCopy: false);
-            else if (local != null && shared != null && selected.Source == "local" && sharedReadable)
-                TryRepair(sharedPath, shared, selected.Data);
-            else if (local != null && shared != null && selected.Source == "shared")
-                TryRepair(localPath, local, selected.Data);
+            local!.LocalFileTimestampUtcMs = localTs;
+            local.SharedFileTimestampUtcMs = sharedTs;
+            return (localPath, local);
+        }
 
-            StartupHandler.WriteStartupLog($"[CJ-SYNC] winner={selected.Source} reason={selected.Reason} sharedVer={selected.Data.SharedVersion} localVer={selected.Data.LocalVersion}");
-            return (selected.Source == "shared" ? sharedPath : localPath, selected.Data);
+        private static long GetFileLastWriteUtcMs(string path)
+        {
+            try
+            {
+                if (!File.Exists(path))
+                    return 0;
+                return new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds();
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        private static CjRoot CloneCj(CjRoot src)
+        {
+            return new CjRoot
+            {
+                ParentFolder = src.ParentFolder,
+                LastWriter = src.LastWriter,
+                SavedAtUtcMs = src.SavedAtUtcMs,
+                Folders = src.Folders.ToDictionary(
+                    kvp => kvp.Key,
+                    kvp => new CjFolderEntry
+                    {
+                        FolderName = kvp.Value.FolderName,
+                        CbzZipCount = kvp.Value.CbzZipCount,
+                        ImageCount = kvp.Value.ImageCount,
+                        Rating = kvp.Value.Rating,
+                        UpdatedAt = kvp.Value.UpdatedAt,
+                        IsNew = kvp.Value.IsNew,
+                        IsReadComplete = kvp.Value.IsReadComplete,
+                        MaxReadVolIndex = kvp.Value.MaxReadVolIndex,
+                        MaxReadIndex = kvp.Value.MaxReadIndex,
+                    },
+                    StringComparer.OrdinalIgnoreCase),
+                SharedFileTimestampUtcMs = src.SharedFileTimestampUtcMs,
+                LocalFileTimestampUtcMs = src.LocalFileTimestampUtcMs,
+            };
         }
 
         private static void TryRepair(string targetPath, CjRoot current, CjRoot winner)
@@ -459,32 +518,6 @@ namespace MangaViewer
             bool sameContent = ComputeHash(current) == ComputeHash(winner);
             bool ok = TryWriteAtomic(targetPath, winner, makeConflictCopy: !sameContent);
             StartupHandler.WriteStartupLog($"[CJ-SYNC] repair target={targetPath} result={(ok ? "ok" : "ng")}");
-        }
-
-        private static (string Source, string Reason, CjRoot Data)? SelectWinner(CjRoot? local, CjRoot? shared)
-        {
-            if (local == null && shared == null) return null;
-            if (local != null && shared == null) return ("local", "single", local);
-            if (local == null && shared != null) return ("shared", "single", shared);
-
-            int cmp = CompareVersion(local!, shared!);
-            if (cmp > 0) return ("local", "version", local!);
-            if (cmp < 0) return ("shared", "version", shared!);
-
-            long localTime = local!.SavedAtUtcMs;
-            long sharedTime = shared!.SavedAtUtcMs;
-            if (localTime > sharedTime) return ("local", "time", local);
-            if (localTime < sharedTime) return ("shared", "time", shared);
-
-            int writerCmp = string.Compare(local.LastWriter ?? string.Empty, shared.LastWriter ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-            return writerCmp >= 0 ? ("local", "writer", local) : ("shared", "writer", shared);
-        }
-
-        private static int CompareVersion(CjRoot a, CjRoot b)
-        {
-            if (a.SharedVersion != b.SharedVersion)
-                return a.SharedVersion.CompareTo(b.SharedVersion);
-            return a.LocalVersion.CompareTo(b.LocalVersion);
         }
 
         private static CjRoot? TryLoadShared(string sharedPath, out bool sharedReadable)
@@ -535,14 +568,6 @@ namespace MangaViewer
             {
                 return Environment.MachineName;
             }
-        }
-
-        private static void EnsureVersionDefaults(CjRoot data)
-        {
-            if (data.SharedVersion <= 0) data.SharedVersion = 1;
-            if (data.LocalVersion < 0) data.LocalVersion = 0;
-            if (data.SavedAtUtcMs <= 0) data.SavedAtUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            if (string.IsNullOrWhiteSpace(data.LastWriter)) data.LastWriter = Environment.MachineName;
         }
 
         private static string ComputeHash(CjRoot data)
@@ -613,8 +638,6 @@ namespace MangaViewer
             var obj = new Dictionary<string, object>
             {
                 ["parentFolder"] = data.ParentFolder,
-                ["cjVersion"] = data.SharedVersion,
-                ["localVersion"] = data.LocalVersion,
                 ["lastWriter"] = data.LastWriter,
                 ["savedAtUtcMs"] = data.SavedAtUtcMs,
                 ["folders"] = new Dictionary<object, object>()

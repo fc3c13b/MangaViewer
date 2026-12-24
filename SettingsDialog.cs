@@ -20,6 +20,7 @@ namespace MangaViewer
         private Label labelVersion = null!;
         private Button btnOk = null!;
         private Button btnCancel = null!;
+        private Button btnCopyLatestCj = null!;
 
         // 最小表示枚数設定用コントロール
         private NumericUpDown numMinDisplayCount = null!;
@@ -448,6 +449,15 @@ namespace MangaViewer
             });
             cmbStartupDisplayMode.SelectedIndex = 0;
             this.Controls.Add(cmbStartupDisplayMode);
+
+            // 最新CJをコピーする
+            btnCopyLatestCj = new Button
+            {
+                Text = "最新CJをコピーする",
+                Size = new System.Drawing.Size(180, 30),
+                Location = new System.Drawing.Point(20, 615),
+            };
+            this.Controls.Add(btnCopyLatestCj);
 
             // バージョン表示ラベル（下部：Constants から一元取得）
             labelVersion = new Label

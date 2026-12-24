@@ -33,10 +33,10 @@ namespace MangaViewer
     {
         public string ParentFolder { get; set; } = "";
         public Dictionary<string, CjFolderEntry> Folders { get; set; } = new();
-        public long SharedVersion { get; set; } = 0;
-        public long LocalVersion { get; set; } = 0;
         public string LastWriter { get; set; } = "";
         public long SavedAtUtcMs { get; set; } = 0;
+        public long SharedFileTimestampUtcMs { get; set; } = 0;
+        public long LocalFileTimestampUtcMs { get; set; } = 0;
     }
 
     /// <summary>
