@@ -51,10 +51,10 @@ namespace MangaViewer
             catch
             {
                 // Fallback: hard-coded safety version
-                _appVersion = "0.9.104";
+                _appVersion = "0.9.109";
             }
 
-                return _appVersion ?? "0.9.104";
+                return _appVersion ?? "0.9.109";
         }
 
         #endregion
