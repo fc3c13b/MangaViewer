@@ -252,16 +252,12 @@ namespace MangaViewer
                 {
                     string selectedPath = dialog.SelectedPath;
 
-                    // CJ が既存なめELoadCjForParent を優先！EreateCjForParent は新規作�Eのみ�E�E
-                    bool exists = CjManager.CjExists(selectedPath);
-                    if (exists)
-                    {
-                        nav.LoadCjForParent(selectedPath);
-                    }
-                    else
-                    {
-                        nav.CreateCjForParent(selectedPath);
-                    }
+                    StartupHandler.WriteStartupLog($"[KEY3] path selected={selectedPath}");
+                    StartupHandler.WriteStartupLog("[KEY3] flow=load-or-create");
+
+                    // キー3は常に LoadCjForParent を通し、
+                    // LoadCjForParentInternal(autoCreate:true) に既存読込/新規作成を委譲する。
+                    nav.LoadCjForParent(selectedPath);
                 }
             }
         }

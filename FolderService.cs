@@ -915,6 +915,7 @@ namespace MangaViewer
                                 else { cjEntry.ImageCount = ic; cjEntry.CbzZipCount = null; }
                                 cjEntry.Rating = r;
                                 cjEntry.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                                ApplyCommonCacheSeeds(cjEntry, commonCache, folderName);
 
                                 // playback-history.json から既読情報をマージ
                                 var playbackEntry = PlaybackHistoryService.Get(dir);
@@ -925,7 +926,7 @@ namespace MangaViewer
                                 }
 
                                 // 共通CJにデータ追加・更新（後勝ち）
-                                UpdateCommonCache(commonCache, Path.GetFileName(rootPath), cjEntry);
+                                UpdateCommonCache(commonCache, folderName, cjEntry);
 
                                 // 前回imageCountとの比較でisNew/isReadCompleteを判定
                                 int prevImageCount = cjEntry.ImageCount ?? 0;
@@ -976,10 +977,11 @@ namespace MangaViewer
                                 newEntry.MaxReadIndex = playbackEntry.MaxReachedIndex;
                             }
 
+                            ApplyCommonCacheSeeds(newEntry, commonCache, folderName);
                             cjRoot.Folders[dir] = newEntry;
 
                             // 共通CJにデータ追加・更新（後勝ち）
-                            UpdateCommonCache(commonCache, Path.GetFileName(rootPath), newEntry);
+                            UpdateCommonCache(commonCache, folderName, newEntry);
 
                             // フィルタ適用
                             bool inRange3 = true;
@@ -1048,6 +1050,22 @@ namespace MangaViewer
                 UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
             commonCache[titleName] = entry;
+        }
+
+        private static void ApplyCommonCacheSeeds(
+            CjFolderEntry cjEntry,
+            Dictionary<string, CjService.CommonCacheEntry> commonCache,
+            string titleName)
+        {
+            if (!commonCache.TryGetValue(titleName, out var seed))
+                return;
+
+            if (cjEntry.Rating == -1 && seed.Rating >= 0)
+                cjEntry.Rating = seed.Rating;
+            if (cjEntry.MaxReadVolIndex < 0 && seed.MaxReadVolIndex >= 0)
+                cjEntry.MaxReadVolIndex = seed.MaxReadVolIndex;
+            if (cjEntry.MaxReadIndex < 0 && seed.MaxReadIndex >= 0)
+                cjEntry.MaxReadIndex = seed.MaxReadIndex;
         }
 
         /// <summary>

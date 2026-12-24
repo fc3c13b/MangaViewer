@@ -176,6 +176,7 @@ namespace MangaViewer
             if (!Directory.Exists(parentFolder))
                 throw new DirectoryNotFoundException($"Parent folder not found: {parentFolder}");
 
+            var commonCache = LoadCommonCache();
             var dirs = Directory.GetDirectories(parentFolder, "*", SearchOption.TopDirectoryOnly);
             int total = dirs.Length;
             int processed = 0;
@@ -186,7 +187,7 @@ namespace MangaViewer
                 progress?.Report((processed, total, Path.GetFileName(dir)));
                 try
                 {
-                    folders[dir] = ScanFolderEntry(dir);
+                    folders[dir] = ScanFolderEntry(dir, commonCache);
                 }
                 catch
                 {
@@ -225,6 +226,7 @@ namespace MangaViewer
             if (!Directory.Exists(parentFolder))
                 throw new DirectoryNotFoundException($"Parent folder not found: {parentFolder}");
 
+            var commonCache = LoadCommonCache();
             var cjData = existing ?? new CjRoot { ParentFolder = parentFolder, Folders = new Dictionary<string, CjFolderEntry>() };
             cjData.Folders ??= new Dictionary<string, CjFolderEntry>();
 
@@ -247,14 +249,14 @@ namespace MangaViewer
                     {
                         if (folderMs > entry.UpdatedAt)
                         {
-                            cjData.Folders[dir] = ScanFolderEntry(dir);
+                            cjData.Folders[dir] = ScanFolderEntry(dir, commonCache);
                             updated++;
                         }
                         // 変化なしは保持（何もしない）
                     }
                     else
                     {
-                        cjData.Folders[dir] = ScanFolderEntry(dir);
+                        cjData.Folders[dir] = ScanFolderEntry(dir, commonCache);
                         cjData.Folders[dir].IsNew = true;
                         added++;
                     }
@@ -291,7 +293,7 @@ namespace MangaViewer
             catch { return 0; }
         }
 
-        private static CjFolderEntry ScanFolderEntry(string dir)
+        private static CjFolderEntry ScanFolderEntry(string dir, Dictionary<string, CommonCacheEntry>? commonCache)
         {
             int imageCount = 0;
             int cbzZipCount = 0;
@@ -307,13 +309,29 @@ namespace MangaViewer
             }
 
             int rating = RatingService.ReadRating(dir);
+            int maxReadVolIndex = -1;
+            int maxReadIndex = -1;
+            string folderName = Path.GetFileName(dir);
+
+            if (commonCache != null && commonCache.TryGetValue(folderName, out var seed))
+            {
+                if (rating == -1 && seed.Rating >= 0)
+                    rating = seed.Rating;
+                if (seed.MaxReadVolIndex >= 0)
+                    maxReadVolIndex = seed.MaxReadVolIndex;
+                if (seed.MaxReadIndex >= 0)
+                    maxReadIndex = seed.MaxReadIndex;
+            }
+
             // CBZありなら ImageCount=null、画像のみなら CbzZipCount=null（FolderService の規約に統一）
             return new CjFolderEntry
             {
-                FolderName = Path.GetFileName(dir),
+                FolderName = folderName,
                 ImageCount = cbzZipCount > 0 ? null : imageCount,
                 CbzZipCount = cbzZipCount > 0 ? cbzZipCount : null,
                 Rating = rating,
+                MaxReadVolIndex = maxReadVolIndex,
+                MaxReadIndex = maxReadIndex,
                 UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
         }
@@ -436,14 +454,19 @@ namespace MangaViewer
             long sharedTs = GetFileLastWriteUtcMs(sharedPath);
 
             StartupHandler.WriteStartupLog($"[CJ-SYNC] read local={(local != null ? "ok" : "ng")} shared={(shared != null ? "ok" : "ng")}");
+            StartupHandler.WriteStartupLog($"[KEY3] local/shared found local={(local != null ? "yes" : "no")} shared={(shared != null ? "yes" : "no")} parent={parentFolder}");
 
             if (local == null && shared == null)
+            {
+                StartupHandler.WriteStartupLog("[KEY3] shared->local copied=no");
                 return null;
+            }
 
             if (local != null && shared == null)
             {
                 local.LocalFileTimestampUtcMs = localTs;
                 local.SharedFileTimestampUtcMs = 0;
+                StartupHandler.WriteStartupLog("[KEY3] shared->local copied=no");
                 return (localPath, local);
             }
 
@@ -454,6 +477,7 @@ namespace MangaViewer
                 localBase.LocalFileTimestampUtcMs = copied ? GetFileLastWriteUtcMs(localPath) : 0;
                 localBase.SharedFileTimestampUtcMs = sharedTs;
                 StartupHandler.WriteStartupLog($"[CJ-SYNC] local missing -> copied shared to local result={(copied ? "ok" : "ng")}");
+                StartupHandler.WriteStartupLog($"[KEY3] shared->local copied={(copied ? "yes" : "no")}");
                 return (localPath, localBase);
             }
 
@@ -464,11 +488,13 @@ namespace MangaViewer
                 localBase.LocalFileTimestampUtcMs = copied ? GetFileLastWriteUtcMs(localPath) : localTs;
                 localBase.SharedFileTimestampUtcMs = sharedTs;
                 StartupHandler.WriteStartupLog($"[CJ-SYNC] shared newer -> copied to local result={(copied ? "ok" : "ng")}");
+                StartupHandler.WriteStartupLog($"[KEY3] shared->local copied={(copied ? "yes" : "no")}");
                 return (localPath, localBase);
             }
 
             local!.LocalFileTimestampUtcMs = localTs;
             local.SharedFileTimestampUtcMs = sharedTs;
+            StartupHandler.WriteStartupLog("[KEY3] shared->local copied=no");
             return (localPath, local);
         }
 

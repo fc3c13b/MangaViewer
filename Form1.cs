@@ -78,6 +78,7 @@ namespace MangaViewer
                     _activeCjParentFolder = parentFolder;
                     _activeCjData = result.Value.data;
                     _activeDbFile = result.Value.cjFile;
+                    StartupHandler.WriteStartupLog($"[KEY3] create from scratch=no parent={parentFolder}");
 
                     StartupHandler.WriteStartupLog(
                         $"[Form1] LoadCjForParent OK: cjFile={_activeDbFile}, " +
@@ -107,6 +108,7 @@ namespace MangaViewer
                 }
                 else if (autoCreate)
                 {
+                    StartupHandler.WriteStartupLog($"[KEY3] create from scratch=yes parent={parentFolder}");
                     StartupHandler.WriteStartupLog($"[Form1] LoadCjForParent: no CJ found for {parentFolder}, creating new.");
                     CreateCjForParent(parentFolder);
                 }
