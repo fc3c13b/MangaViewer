@@ -24,7 +24,8 @@ namespace MangaViewer
 
             try
             {
-                var attr = Assembly.GetExecutingAssembly()
+                var assembly = typeof(Constants).Assembly;
+                var attr = assembly
                                    .GetCustomAttribute<AssemblyInformationalVersionAttribute>();
                 var informational = attr?.InformationalVersion;
                 if (!string.IsNullOrEmpty(informational))
@@ -38,7 +39,7 @@ namespace MangaViewer
                 }
 
                 // Fallback: FileVersion (0.9.0.0) -> "0.9.0"
-                var fva = Assembly.GetExecutingAssembly().GetName().Version?.ToString();
+                var fva = assembly.GetName().Version?.ToString();
                 if (!string.IsNullOrEmpty(fva))
                 {
                     var parts = fva.Split('.');
@@ -50,11 +51,10 @@ namespace MangaViewer
             }
             catch
             {
-                // Fallback: hard-coded safety version
-                _appVersion = "0.9.109";
+                _appVersion = "0.0.0";
             }
 
-                return _appVersion ?? "0.9.109";
+            return _appVersion ?? "0.0.0";
         }
 
         #endregion

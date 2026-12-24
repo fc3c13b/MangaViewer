@@ -1,5 +1,9 @@
 using System;
+using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Xml.Linq;
 using System.Windows.Forms;
 using System.Threading.Tasks;
 
@@ -11,6 +15,9 @@ namespace MangaViewer
         static void Main()
         {
             LogWriter.WriteStartupLog("=== MangaViewer Starting ===");
+            if (!ValidateRuntimeAgainstProject())
+                return;
+            WriteVersionGuardLog();
 
             // グローバル例外ハンドラ（UIスレッド以外）
             AppDomain.CurrentDomain.UnhandledException += (s, e) =>
@@ -106,6 +113,124 @@ namespace MangaViewer
                 LogWriter.WriteErrorLog($"Application.Run failed: {ex}");
                 MessageBox.Show($"実行エラー: {ex.Message}", "MangaViewer", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        private static void WriteVersionGuardLog()
+        {
+            try
+            {
+                var assembly = typeof(Constants).Assembly;
+                string assemblyPath = assembly.Location;
+                string informational = assembly
+                    .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+                    ?.InformationalVersion ?? "(none)";
+                string assemblyVersion = assembly.GetName().Version?.ToString() ?? "(none)";
+                string fileVersion = File.Exists(assemblyPath)
+                    ? FileVersionInfo.GetVersionInfo(assemblyPath).FileVersion ?? "(none)"
+                    : "(missing)";
+                string appVersion = Constants.AppVersion;
+                string tfm = AppContext.TargetFrameworkName ?? "(unknown)";
+
+                LogWriter.WriteStartupLog(
+                    $"[VERSION-GUARD] path={assemblyPath} tfm={tfm} appVersion={appVersion} informational={informational} assembly={assemblyVersion} file={fileVersion}");
+            }
+            catch (Exception ex)
+            {
+                LogWriter.WriteErrorLog($"[VERSION-GUARD] failed: {ex}");
+            }
+        }
+
+        private static bool ValidateRuntimeAgainstProject()
+        {
+            try
+            {
+                var assembly = typeof(Constants).Assembly;
+                string assemblyPath = assembly.Location;
+                string runtimeVersion = Constants.AppVersion;
+                string runtimeMoniker = AppContext.TargetFrameworkName ?? "(unknown)";
+
+                string? projectPath = FindProjectFile(assemblyPath, "MangaViewer.csproj");
+                if (string.IsNullOrEmpty(projectPath))
+                    return true;
+
+                var doc = XDocument.Load(projectPath);
+                var root = doc.Root;
+                if (root == null)
+                    return true;
+
+                XNamespace ns = root.Name.Namespace;
+                string expectedTfm = root
+                    .Descendants(ns + "TargetFramework")
+                    .Select(x => x.Value.Trim())
+                    .FirstOrDefault(x => !string.IsNullOrEmpty(x)) ?? string.Empty;
+                string expectedVersion = root
+                    .Descendants(ns + "Version")
+                    .Select(x => x.Value.Trim())
+                    .FirstOrDefault(x => !string.IsNullOrEmpty(x)) ?? string.Empty;
+
+                string expectedMoniker = ConvertTfmToMoniker(expectedTfm);
+                bool tfmMismatch = !string.IsNullOrEmpty(expectedMoniker) && !string.Equals(runtimeMoniker, expectedMoniker, StringComparison.OrdinalIgnoreCase);
+                bool versionMismatch = !string.IsNullOrEmpty(expectedVersion) && !string.Equals(runtimeVersion, expectedVersion, StringComparison.OrdinalIgnoreCase);
+
+                if (!tfmMismatch && !versionMismatch)
+                    return true;
+
+                string message =
+                    "実行中バイナリがプロジェクト定義と一致しません。旧成果物が起動された可能性があります。" + Environment.NewLine +
+                    $"実行TFM: {runtimeMoniker}" + Environment.NewLine +
+                    $"期待TFM: {expectedMoniker} ({expectedTfm})" + Environment.NewLine +
+                    $"実行Version: {runtimeVersion}" + Environment.NewLine +
+                    $"期待Version: {expectedVersion}" + Environment.NewLine +
+                    $"実行ファイル: {assemblyPath}" + Environment.NewLine +
+                    $"プロジェクト: {projectPath}";
+
+                LogWriter.WriteErrorLog("[VERSION-GUARD] mismatch detected. " + message);
+                MessageBox.Show(message, "起動停止: 旧モジュール検知", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                LogWriter.WriteErrorLog($"[VERSION-GUARD] validate failed: {ex}");
+                return true;
+            }
+        }
+
+        private static string? FindProjectFile(string assemblyPath, string projectFileName)
+        {
+            string? baseDir = Path.GetDirectoryName(assemblyPath);
+            if (string.IsNullOrEmpty(baseDir))
+                return null;
+
+            var dir = new DirectoryInfo(baseDir);
+            while (dir != null)
+            {
+                string candidate = Path.Combine(dir.FullName, projectFileName);
+                if (File.Exists(candidate))
+                    return candidate;
+                dir = dir.Parent;
+            }
+
+            return null;
+        }
+
+        private static string ConvertTfmToMoniker(string tfm)
+        {
+            if (string.IsNullOrWhiteSpace(tfm))
+                return string.Empty;
+
+            string normalized = tfm.Trim().ToLowerInvariant();
+            if (!normalized.StartsWith("net", StringComparison.Ordinal))
+                return string.Empty;
+
+            string versionPart = normalized.Substring(3);
+            int dashIndex = versionPart.IndexOf('-');
+            if (dashIndex >= 0)
+                versionPart = versionPart.Substring(0, dashIndex);
+
+            if (!Version.TryParse(versionPart, out var parsed))
+                return string.Empty;
+
+            return $".NETCoreApp,Version=v{parsed.Major}.{parsed.Minor}";
         }
     }
 }
