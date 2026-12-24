@@ -2,9 +2,25 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "verify-launch-tfm",
+      "type": "process",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}/scripts/check-debug-tfm.ps1"
+      ],
+      "problemMatcher": []
+    },
+    {
       "label": "build-debug",
       "command": "dotnet",
       "type": "process",
+      "dependsOn": [
+        "verify-launch-tfm"
+      ],
       "args": [
         "build",
         "${workspaceFolder}/MangaViewer.sln",

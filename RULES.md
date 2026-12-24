@@ -14,6 +14,9 @@
   それと矛盾する別のバージョン値をファイル内に残さない。
 - TFM（TargetFramework）を変更した場合は、旧TFMの `bin/obj` 出力を残さない。
   - 旧TFM成果物が残ると、デバッグ起動が誤って旧モジュールを実行するリスクがある。
+- TFM（TargetFramework）を変更した場合は、`.vscode/launch.json` の `.NET` デバッグ構成 `program` パスを同じTFMへ更新する。
+- デバッグ前に `scripts/check-debug-tfm.ps1` で `MangaViewer.csproj` の `<TargetFramework>` と `.vscode/launch.json` の `program` の一致を必ず検証する。
+  - `build-debug` タスクは `verify-launch-tfm` に依存し、TFM不一致時はビルドを中断する。
 
 ## 2. Constants.cs と固有値管理
 
