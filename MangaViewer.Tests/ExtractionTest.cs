@@ -1,9 +1,10 @@
 using System;
 using System.IO;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
-using SharpCompress.Archives.Rar;
+using SharpCompress.Archives;
 using SharpCompress.Common;
 
 namespace MangaViewer.Tests
@@ -56,8 +57,10 @@ namespace MangaViewer.Tests
         // Reuse extraction helper from Form1.cs via reflection (or copy the logic here)
         private static void ExtractArchive(string rarPath, string extractDir)
         {
-            using var archive = RarArchive.Open(rarPath);
-            archive.ExtractToDirectory(extractDir, new ExtractionOptions { ExtractFullPath = true });
+            var options = new ExtractionOptions { ExtractFullPath = true, Overwrite = true };
+            using var archive = ArchiveFactory.OpenArchive(rarPath);
+            foreach (var entry in archive.Entries.Where(e => !e.IsDirectory))
+                entry.WriteToDirectory(extractDir, options);
         }
 
         private static void ZipFolder(string folderPath, string zipPath)
