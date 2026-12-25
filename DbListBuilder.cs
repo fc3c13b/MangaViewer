@@ -51,7 +51,8 @@ namespace MangaViewer
                 .ToList();
 
             var sorted = filtered
-                .OrderBy(f => Path.GetFileName(f.Key), NaturalSortComparer.Default)
+                .OrderByDescending(f => f.Value.Rating)
+                .ThenBy(f => Path.GetFileName(f.Key), NaturalSortComparer.Default)
                 .Select(f => f.Key)
                 .ToList();
 

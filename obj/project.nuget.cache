@@ -1,17 +1,15 @@
 {
   "version": 2,
-  "dgSpecHash": "vWrwJaD6jAg=",
+  "dgSpecHash": "gTog2IWxK0o=",
   "success": true,
   "projectFilePath": "C:\\source\\repos\\MangaViewer\\MangaViewer.csproj",
   "expectedPackageFiles": [
+    "C:\\Users\\fc3c1\\.nuget\\packages\\ookii.dialogs.winforms\\4.0.0\\ookii.dialogs.winforms.4.0.0.nupkg.sha512",
     "C:\\Users\\fc3c1\\.nuget\\packages\\sharpcompress\\0.50.7\\sharpcompress.0.50.7.nupkg.sha512",
     "C:\\Users\\fc3c1\\.nuget\\packages\\skiasharp\\4.150.0\\skiasharp.4.150.0.nupkg.sha512",
     "C:\\Users\\fc3c1\\.nuget\\packages\\skiasharp.nativeassets.macos\\4.150.0\\skiasharp.nativeassets.macos.4.150.0.nupkg.sha512",
     "C:\\Users\\fc3c1\\.nuget\\packages\\skiasharp.nativeassets.win32\\4.150.0\\skiasharp.nativeassets.win32.4.150.0.nupkg.sha512",
-    "C:\\Users\\fc3c1\\.nuget\\packages\\microsoft.netcore.app.ref\\8.0.30\\microsoft.netcore.app.ref.8.0.30.nupkg.sha512",
-    "C:\\Users\\fc3c1\\.nuget\\packages\\microsoft.windowsdesktop.app.ref\\8.0.30\\microsoft.windowsdesktop.app.ref.8.0.30.nupkg.sha512",
-    "C:\\Users\\fc3c1\\.nuget\\packages\\microsoft.aspnetcore.app.ref\\8.0.30\\microsoft.aspnetcore.app.ref.8.0.30.nupkg.sha512",
-    "C:\\Users\\fc3c1\\.nuget\\packages\\microsoft.netcore.app.host.win-x64\\8.0.30\\microsoft.netcore.app.host.win-x64.8.0.30.nupkg.sha512"
+    "C:\\Users\\fc3c1\\.nuget\\packages\\system.resources.extensions\\6.0.0\\system.resources.extensions.6.0.0.nupkg.sha512"
   ],
   "logs": []
 }

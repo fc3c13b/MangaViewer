@@ -78,6 +78,7 @@ namespace MangaViewer
                     _activeCjParentFolder = parentFolder;
                     _activeCjData = result.Value.data;
                     _activeDbFile = result.Value.cjFile;
+                    StartupHandler.WriteStartupLog($"[KEY3] create from scratch=no parent={parentFolder}");
 
                     StartupHandler.WriteStartupLog(
                         $"[Form1] LoadCjForParent OK: cjFile={_activeDbFile}, " +
@@ -107,6 +108,7 @@ namespace MangaViewer
                 }
                 else if (autoCreate)
                 {
+                    StartupHandler.WriteStartupLog($"[KEY3] create from scratch=yes parent={parentFolder}");
                     StartupHandler.WriteStartupLog($"[Form1] LoadCjForParent: no CJ found for {parentFolder}, creating new.");
                     CreateCjForParent(parentFolder);
                 }
@@ -119,6 +121,46 @@ namespace MangaViewer
             catch (Exception ex)
             {
                 StartupHandler.WriteErrorLog($"[Form1] LoadCjForParent error: {ex}");
+            }
+        }
+
+        /// <summary>
+        /// 共通CJ（ratings_common_cache.json）を現在の _activeCjData から更新・保存する。
+        /// SyncCjForParentAsync / CreateCjForParentAsync から呼び出す。
+        /// </summary>
+        private void UpdateAndSaveCommonCache()
+        {
+            try
+            {
+                if (_activeCjData?.Folders == null) return;
+
+                var commonCache = CjService.LoadCommonCache() ?? new Dictionary<string, CjService.CommonCacheEntry>();
+
+                foreach (var kvp in _activeCjData.Folders)
+                {
+                    string folderName = System.IO.Path.GetFileName(kvp.Key);
+                    var cjEntry = kvp.Value;
+
+                    // 評価値が未設定の場合は共通CJを更新しない（既存値を保持）
+                    if (cjEntry.Rating == -1)
+                        continue;
+
+                    commonCache[folderName] = new CjService.CommonCacheEntry
+                    {
+                        MaxReadVolIndex = cjEntry.MaxReadVolIndex,
+                        MaxReadIndex = cjEntry.MaxReadIndex,
+                        Rating = cjEntry.Rating,
+                        UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                    };
+                }
+
+                bool ok = CjService.SaveCommonCache(commonCache);
+                StartupHandler.WriteStartupLog(
+                    $"[CommonCache] Updated and saved: count={commonCache.Count}, success={ok}");
+            }
+            catch (Exception ex)
+            {
+                StartupHandler.WriteErrorLog($"[CommonCache] Failed to update: {ex}");
             }
         }
 
@@ -160,6 +202,9 @@ namespace MangaViewer
                     _displayManager.ImagePaths = _imagePaths;
                     _displayManager.DisplayImages(_currentIndex);
                 }
+
+                // 共通CJを更新・保存
+                UpdateAndSaveCommonCache();
 
                 _settings.LastRootFolder = parentFolder;
                 SettingsManager.Save(_settings);
@@ -218,6 +263,9 @@ namespace MangaViewer
                     _displayManager.ImagePaths = _imagePaths;
                     _displayManager.DisplayImages(_currentIndex);
                 }
+
+                // 共通CJを更新・保存
+                UpdateAndSaveCommonCache();
 
                 _settings.LastRootFolder = parentFolder;
                 SettingsManager.Save(_settings);
@@ -742,7 +790,11 @@ namespace MangaViewer
             // Priority 1: Green for read-complete folders (check via _activeCjData if possible)
             if (_activeCjData?.Folders != null)
             {
-                foreach (var kvp in _activeCjData.Folders)
+                // スナップショットを取得（スレッドセーフな列挙）
+                var folders = _activeCjData.Folders;
+                var snapshot = new Dictionary<string, CjFolderEntry>(folders, folders.Comparer);
+                
+                foreach (var kvp in snapshot)
                 {
                     string entryName = System.IO.Path.GetFileName(kvp.Key);
                     if (entryName == folderName && kvp.Value.IsReadComplete)
@@ -872,19 +924,24 @@ namespace MangaViewer
         // Root folder dialog + ChangeRootFolder delegated.
         public void ShowRootFolderDialog()
         {
-            using (var dialog = new FolderBrowserDialog())
+            var pickerResult = IsolatedFolderPicker.ShowDialog(this);
+            if (pickerResult.Status == IsolatedFolderPickerStatus.Selected)
             {
-                if (!string.IsNullOrEmpty(_settings.LastRootFolder) && Directory.Exists(_settings.LastRootFolder))
-                    dialog.SelectedPath = _settings.LastRootFolder;
+                FormNavigator.ChangeRootFolder(this, pickerResult.SelectedPath);
+                return;
+            }
 
-                var result = this.InvokeRequired
-                    ? (DialogResult)this.Invoke((Func<DialogResult>)(() => dialog.ShowDialog(this)))
-                    : dialog.ShowDialog(this);
+            if (pickerResult.Status == IsolatedFolderPickerStatus.Failed)
+            {
+                StartupHandler.WriteErrorLog(
+                    $"[ShowRootFolderDialog] isolated folder picker failed: exitCode={pickerResult.ExitCode} error={pickerResult.ErrorOutput}");
 
-                if (result == DialogResult.OK && !string.IsNullOrEmpty(dialog.SelectedPath))
-                {
-                    FormNavigator.ChangeRootFolder(this, dialog.SelectedPath);
-                }
+                MessageBox.Show(
+                    this,
+                    "フォルダー選択ダイアログが異常終了しました。外部シェル拡張の影響が疑われます。",
+                    "フォルダー選択エラー",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
             }
         }
 
@@ -1056,6 +1113,71 @@ namespace MangaViewer
         private void ResetScrollAnimation()
         {
             _listBoxScrollHelper?.ResetScrollAnimation();
+        }
+
+        public void ShowRarProcessDialog()
+        {
+            StartupHandler.WriteStartupLog($"[RarProcess] ShowRarProcessDialog called, _currentFolder={_currentFolder}");
+            if (string.IsNullOrEmpty(_currentFolder) || !Directory.Exists(_currentFolder))
+            {
+                StartupHandler.WriteStartupLog($"[RarProcess] Folder invalid or empty");
+                MessageBox.Show(this, "フォルダが選択されていません。", "RAR分割処理", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            var items = RarProcessor.ScanRarFiles(_currentFolder);
+            StartupHandler.WriteStartupLog($"[RarProcess] ScanRarFiles returned {items.Count} items");
+            if (items.Count == 0)
+            {
+                MessageBox.Show(this, "処理対象の RAR ファイルが見つかりません。\n（フォルダを2つ以上含む RAR ファイルのみ対象）", "RAR分割処理", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            using (var dialog = new RarProcessDialog(items))
+            {
+                var result = dialog.ShowDialog(this);
+                if (result == DialogResult.OK)
+                {
+                    // RAR処理完了後、CJデータベースを再同期してフォルダリストを更新
+                    if (IsRankDisplayMode && _activeCjData != null && !string.IsNullOrEmpty(_activeCjParentFolder))
+                    {
+                        // CJを再同期（差分更新）
+                        var (cjPath, syncedData, updated, added, removed) = CjService.SyncForParent(
+                            _activeCjParentFolder,
+                            _activeCjData,
+                            null // progressは使用しない
+                        );
+
+                        StartupHandler.WriteStartupLog(
+                            $"[RarProcess] CJ再同期完了: updated={updated}, added={added}, removed={removed}");
+
+                        // メモリ内のCJデータを更新
+                        _activeCjData = syncedData;
+
+                        // フォルダリストを再構築
+                        FormNavigator.BuildRankFiltered(this);
+
+                        // 現在のフォルダの画像を再読み込み
+                        if (_folderList.Count > 0 && _currentFolderIndex >= 0)
+                        {
+                            LoadAndSortImages(_folderList[_currentFolderIndex]);
+                            _displayManager.ImagePaths = _imagePaths;
+                            _displayManager.DisplayImages(_currentIndex);
+                        }
+                    }
+                    ScheduleWindowTitleUpdate();
+                }
+            }
+        }
+
+        public void ShowCommonCacheDialog()
+        {
+            var data = CjService.LoadCommonCache() ?? new Dictionary<string, CjService.CommonCacheEntry>();
+            
+            using (var dialog = new CommonCacheDialog(data))
+            {
+                dialog.ShowDialog(this);
+            }
         }
 
         protected override void OnShown(EventArgs e)

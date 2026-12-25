@@ -215,6 +215,7 @@ namespace MangaViewer
             bool isReadOnly = FolderService.IsReadOnlyFolder(trimmed);
 
             SyncRatingToActiveCjCache(trimmed, rating);
+            SyncRatingToCommonCache(trimmed, folderName, rating);
 
             StartupHandler.WriteStartupLog($"[RATING] SaveRating folder={trimmed} rating={rating} localJson={localJsonPath} isReadOnly={isReadOnly} cacheKey={cacheKey}");
 
@@ -262,6 +263,35 @@ namespace MangaViewer
                 cachedMeta.ImageCount = imageCount;
 
             StartupHandler.WriteStartupLog($"[RATING] SaveRating fallback-to-cache folder={trimmed} rating={rating}");
+        }
+
+        /// <summary>
+        /// 評価値を共通CJ（ratings_common_cache.json）に反映する。
+        /// フォルダ名をキーに CommonCacheEntry を更新・追加する。
+        /// </summary>
+        private static void SyncRatingToCommonCache(string folderPath, string folderName, int rating)
+        {
+            try
+            {
+                var commonCache = CjService.LoadCommonCache() ?? new Dictionary<string, CjService.CommonCacheEntry>();
+
+                var entry = commonCache.GetValueOrDefault(folderName);
+                if (entry == null)
+                {
+                    entry = new CjService.CommonCacheEntry();
+                    commonCache[folderName] = entry;
+                }
+
+                entry.Rating = rating;
+                entry.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+                CjService.SaveCommonCache(commonCache);
+                StartupHandler.WriteStartupLog($"[RATING] Synced common cache folder={folderPath} title={folderName} rating={rating}");
+            }
+            catch (Exception ex)
+            {
+                StartupHandler.WriteErrorLog($"[RATING] SyncRatingToCommonCache failed folder={folderPath} error={ex}");
+            }
         }
 
         private static void SyncRatingToActiveCjCache(string folderPath, int rating)

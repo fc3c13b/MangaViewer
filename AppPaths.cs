@@ -5,28 +5,28 @@ using System.Linq;
 namespace MangaViewer
 {
     /// <summary>
-    /// ƒAƒvƒŠƒP[ƒVƒ‡ƒ“‚Ìƒtƒ@ƒCƒ‹ƒpƒXŠÖ˜A‚Ì’è”Eƒ†[ƒeƒBƒŠƒeƒB‚ğˆêŒ³ŠÇ—‚·‚éÃ“IƒNƒ‰ƒXB
+    /// ï¿½Aï¿½vï¿½ï¿½ï¿½Pï¿½[ï¿½Vï¿½ï¿½ï¿½ï¿½ï¿½Ìƒtï¿½@ï¿½Cï¿½ï¿½ï¿½pï¿½Xï¿½Ö˜Aï¿½Ì’è”ï¿½Eï¿½ï¿½ï¿½[ï¿½eï¿½Bï¿½ï¿½ï¿½eï¿½Bï¿½ï¿½ï¿½êŒ³ï¿½Ç—ï¿½ï¿½ï¿½ï¿½ï¿½Ã“Iï¿½Nï¿½ï¿½ï¿½Xï¿½B
     /// </summary>
     public static class AppPaths
     {
         /// <summary>
-        /// İ’èƒtƒ@ƒCƒ‹ (setting.json) ‚Ìƒtƒ‹ƒpƒXB
+        /// ï¿½İ’ï¿½tï¿½@ï¿½Cï¿½ï¿½ (setting.json) ï¿½Ìƒtï¿½ï¿½ï¿½pï¿½Xï¿½B
         /// </summary>
         public static string SettingsFilePath => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "setting.json");
 
         /// <summary>
-        /// ƒ^ƒCƒgƒ‹‚²‚Æ‚ÌŠù“Ç—š—ğƒtƒ@ƒCƒ‹ƒpƒXB
+        /// ï¿½^ï¿½Cï¿½gï¿½ï¿½ï¿½ï¿½ï¿½Æ‚ÌŠï¿½ï¿½Ç—ï¿½ï¿½ï¿½ï¿½tï¿½@ï¿½Cï¿½ï¿½ï¿½pï¿½Xï¿½B
         /// </summary>
         public static string PlaybackHistoryFilePath => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "playback-history.json");
 
         /// <summary>
-        /// ƒGƒ‰[ƒƒOƒtƒ@ƒCƒ‹‚Ìƒtƒ‹ƒpƒXB
+        /// ï¿½Gï¿½ï¿½ï¿½[ï¿½ï¿½ï¿½Oï¿½tï¿½@ï¿½Cï¿½ï¿½ï¿½Ìƒtï¿½ï¿½ï¿½pï¿½Xï¿½B
         /// </summary>
         public static string ErrorLogPath => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "error.log");
 
         /// <summary>
-        /// READ ONLY ƒtƒHƒ‹ƒ_Œü‚¯‚Ì•]‰¿ƒLƒƒƒbƒVƒ…JSON ‚Ì³–{ƒpƒXB
-        /// ‘‚«‚İ‰Â”\‚Èƒ†[ƒU[—Ìˆæ‚ğg—p‚µAÄ‹N“®Œã‚Ì•œŒ³Œ³‚Æ‚µ‚Äˆµ‚¤B
+        /// READ ONLY ï¿½tï¿½Hï¿½ï¿½ï¿½_ï¿½ï¿½ï¿½ï¿½ï¿½Ì•]ï¿½ï¿½ï¿½Lï¿½ï¿½ï¿½bï¿½Vï¿½ï¿½JSON ï¿½Ìï¿½ï¿½{ï¿½pï¿½Xï¿½B
+        /// ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½İ‰Â”\ï¿½Èƒï¿½ï¿½[ï¿½Uï¿½[ï¿½Ìˆï¿½ï¿½ï¿½gï¿½pï¿½ï¿½ï¿½Aï¿½Ä‹Nï¿½ï¿½ï¿½ï¿½Ì•ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Æ‚ï¿½ï¿½Äˆï¿½ï¿½ï¿½ï¿½B
         /// </summary>
         public static string RatingsCacheDir => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -35,13 +35,13 @@ namespace MangaViewer
         public static string RatingsCacheFilePath => Path.Combine(RatingsCacheDir, "ratings_cache.json");
 
         /// <summary>
-        /// ‹Œ—ˆ‚Ìƒrƒ‹ƒho—Í”z’u‚ğŒİŠ·—p‚Æ‚µ‚Ä“Ç‚İ‚Ş‚½‚ß‚ÌƒpƒXB
-        /// ‘‚«‚İ‚Ís‚í‚¸A‘¶İ‚Ì‚İˆÚsŒ³‚Æ‚µ‚Äˆµ‚¤B
+        /// ï¿½ï¿½ï¿½ï¿½ï¿½Ìƒrï¿½ï¿½ï¿½hï¿½oï¿½Í”zï¿½uï¿½ï¿½ï¿½İŠï¿½ï¿½pï¿½Æ‚ï¿½ï¿½Ä“Ç‚İï¿½ï¿½Ş‚ï¿½ï¿½ß‚Ìƒpï¿½Xï¿½B
+        /// ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½İ‚Ísï¿½í‚¸ï¿½Aï¿½ï¿½ï¿½İï¿½ï¿½Ì‚İˆÚsï¿½ï¿½ï¿½Æ‚ï¿½ï¿½Äˆï¿½ï¿½ï¿½ï¿½B
         /// </summary>
         public static string LegacyRatingsCacheFilePath => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ratings_cache.json");
 
         /// <summary>
-        /// READ ONLY ƒtƒHƒ‹ƒ_Œü‚¯‚ÌƒtƒHƒ‹ƒ_ƒƒ^ƒf[ƒ^ƒ[ƒJƒ‹•Û‘¶ƒfƒBƒŒƒNƒgƒŠB
+        /// READ ONLY ï¿½tï¿½Hï¿½ï¿½ï¿½_ï¿½ï¿½ï¿½ï¿½ï¿½Ìƒtï¿½Hï¿½ï¿½ï¿½_ï¿½ï¿½ï¿½^ï¿½fï¿½[ï¿½^ï¿½ï¿½ï¿½[ï¿½Jï¿½ï¿½ï¿½Û‘ï¿½ï¿½fï¿½Bï¿½ï¿½ï¿½Nï¿½gï¿½ï¿½ï¿½B
         /// </summary>
         public static string FolderMetaLocalDir => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -49,8 +49,8 @@ namespace MangaViewer
             "folder_meta");
 
         /// <summary>
-        /// CJiƒAƒvƒŠ?‘¶JSONj“Isave directoryB
-        /// Parent folder eachCJ filesave hereB
+        /// CJï¿½iï¿½Aï¿½vï¿½ï¿½?ï¿½ï¿½JSONï¿½jï¿½Isave directoryï¿½B
+        /// Parent folder eachCJ filesave hereï¿½B
         /// </summary>
         public static string CacheDir => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -58,13 +58,23 @@ namespace MangaViewer
             "cache");
 
         /// <summary>
-        /// ‹¤—LCJƒLƒƒƒbƒVƒ…•Û‘¶æiWindows‘¤jB
-        /// Android‘¤‚Í“¯“™‚ÌSMB URI‚ğ—˜—p‚·‚éB
+        /// ï¿½ï¿½ï¿½LCJï¿½Lï¿½ï¿½ï¿½bï¿½Vï¿½ï¿½ï¿½Û‘ï¿½ï¿½ï¿½iWindowsï¿½ï¿½ï¿½jï¿½B
+        /// Androidï¿½ï¿½ï¿½Í“ï¿½ï¿½ï¿½ï¿½ï¿½SMB URIï¿½ğ—˜—pï¿½ï¿½ï¿½ï¿½B
         /// </summary>
-        public static string SharedCacheDir => @"Q:\MangaViewerCache";
+        /// <summary>
+        /// å…±æœ‰ã‚­ãƒ£ãƒƒã‚·ãƒ¥ãƒ‡ã‚£ãƒ¬ã‚¯ãƒˆãƒªï¼ˆãƒãƒƒãƒˆãƒ¯ãƒ¼ã‚¯å…±æœ‰ç”¨ï¼‰ã€‚
+        /// å…±é€šCJï¼ˆratings_common_cache.jsonï¼‰ãªã©ã‚’ä¿å­˜ã™ã‚‹ã€‚
+        /// </summary>
+        public static string SharedCacheDir => "Q:\\MangaViewerCache";
 
         /// <summary>
-        /// ’[––¯•Êq‚Ì•Û‘¶æB
+        /// å…±é€šCJï¼ˆã‚¿ã‚¤ãƒˆãƒ«ã‚’ã‚­ãƒ¼ã«çµ±åˆã—ãŸã‚­ãƒ£ãƒƒã‚·ãƒ¥ï¼‰ã®ãƒ‘ã‚¹ã€‚
+        /// ãƒ•ã‚©ãƒ«ãƒ€ä¾å­˜æ€§ã‚’æŒãŸãšã€Q:\MangaViewerCache\ratings_common_cache.json ã‚’ä½¿ç”¨ã€‚
+        /// </summary>
+        public static string CommonCacheFilePath => Path.Combine(SharedCacheDir, "ratings_common_cache.json");
+
+        /// <summary>
+        /// ï¿½[ï¿½ï¿½ï¿½ï¿½ï¿½Êqï¿½Ì•Û‘ï¿½ï¿½ï¿½B
         /// </summary>
         public static string WriterIdFilePath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -72,8 +82,8 @@ namespace MangaViewer
             "writer_id.txt");
 
         /// <summary>
-        /// CJiƒAƒvƒŠ?‘¶JSONj“Isave file path for specified parent folder.
-        /// e.g. "O:\NEW" ¨ "%APPDATA%\MangaViewer\cache\ratings_cache_O__New.json"
+        /// CJï¿½iï¿½Aï¿½vï¿½ï¿½?ï¿½ï¿½JSONï¿½jï¿½Isave file path for specified parent folder.
+        /// e.g. "O:\NEW" ï¿½ï¿½ "%APPDATA%\MangaViewer\cache\ratings_cache_O__New.json"
         /// </summary>
         public static string GetCacheFilePath(string parentFolder)
         {
@@ -86,15 +96,15 @@ namespace MangaViewer
 
         private static string EscapeForFileName(string path)
         {
-            // 1. Replace with "_"B
+            // 1. Replace with "_"ï¿½B
             string escaped = _safeCharRegex.Replace(path, "_");
-            // 2. Limit length to prevent excessively long filenamesB
+            // 2. Limit length to prevent excessively long filenamesï¿½B
             if (escaped.Length > 64)
                 escaped = escaped.Substring(0, 64);
             return escaped;
         }
         /// <summary>
-        /// NAS‘‚«‚İ•s‰Â‚ÌƒtƒHƒ‹ƒ_ƒXƒLƒƒƒ“Œ‹‰Êƒ[ƒJƒ‹ƒLƒƒƒbƒVƒ…ƒtƒ@ƒCƒ‹B
+        /// NASï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½İ•sï¿½Âï¿½ï¿½Ìƒtï¿½Hï¿½ï¿½ï¿½_ï¿½Xï¿½Lï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Êƒï¿½ï¿½[ï¿½Jï¿½ï¿½ï¿½Lï¿½ï¿½ï¿½bï¿½Vï¿½ï¿½ï¿½tï¿½@ï¿½Cï¿½ï¿½ï¿½B
         /// </summary>
         public static string FolderScanCacheFilePath => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -102,7 +112,7 @@ namespace MangaViewer
             "folder_scan_cache.json");
 
         /// <summary>
-        /// rank_display_db.json ‚ÌƒpƒX (data/rank_display_db.json)B
+        /// rank_display_db.json ï¿½Ìƒpï¿½X (data/rank_display_db.json)ï¿½B
         /// </summary>
         public static string RankDisplayDbPath => Path.Combine(
             AppDomain.CurrentDomain.BaseDirectory,

@@ -15,6 +15,97 @@ namespace MangaViewer
     {
         private static readonly object SyncLock = new();
 
+        /// <summary>
+        /// 共通CJの1エントリ（タイトルをキーに統合）。
+        /// </summary>
+        public class CommonCacheEntry
+        {
+            public int MaxReadVolIndex { get; set; } = -1;
+            public int MaxReadIndex { get; set; } = -1;
+            public int Rating { get; set; } = -1;
+            public long UpdatedAt { get; set; } = 0;
+        }
+
+        /// <summary>
+        /// 共通CJを読み込む。タイトル → CommonCacheEntry の辞書を返す。
+        /// 読み込み失敗時は null を返す。
+        /// </summary>
+        public static Dictionary<string, CommonCacheEntry>? LoadCommonCache()
+        {
+            string path = AppPaths.CommonCacheFilePath;
+            if (!File.Exists(path)) return null;
+
+            try
+            {
+                var json = File.ReadAllText(path);
+                using var doc = JsonDocument.Parse(json);
+                var data = new Dictionary<string, CommonCacheEntry>();
+
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var item in doc.RootElement.EnumerateObject())
+                    {
+                        var entry = new CommonCacheEntry();
+                        if (item.Value.TryGetProperty("maxReadVolIndex", out var mrv) && mrv.ValueKind == JsonValueKind.Number)
+                            entry.MaxReadVolIndex = mrv.GetInt32();
+                        if (item.Value.TryGetProperty("maxReadIndex", out var mri) && mri.ValueKind == JsonValueKind.Number)
+                            entry.MaxReadIndex = mri.GetInt32();
+                        if (item.Value.TryGetProperty("rating", out var r) && r.ValueKind == JsonValueKind.Number)
+                            entry.Rating = r.GetInt32();
+                        if (item.Value.TryGetProperty("updatedAt", out var ua) && ua.ValueKind == JsonValueKind.Number)
+                            entry.UpdatedAt = ua.GetInt64();
+
+                        data[item.Name] = entry;
+                    }
+                }
+                return data;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 共通CJを保存する。成功時は true、失敗時は false を返す。
+        /// </summary>
+        public static bool SaveCommonCache(Dictionary<string, CommonCacheEntry> data)
+        {
+            string path = AppPaths.CommonCacheFilePath;
+            try
+            {
+                string? dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrWhiteSpace(dir))
+                    Directory.CreateDirectory(dir);
+
+                var obj = new Dictionary<string, object>();
+                foreach (var kvp in data)
+                {
+                    var entryObj = new Dictionary<string, object>();
+                    if (kvp.Value.MaxReadVolIndex >= 0)
+                        entryObj["maxReadVolIndex"] = kvp.Value.MaxReadVolIndex;
+                    if (kvp.Value.MaxReadIndex >= 0)
+                        entryObj["maxReadIndex"] = kvp.Value.MaxReadIndex;
+                    if (kvp.Value.Rating >= 0)
+                        entryObj["rating"] = kvp.Value.Rating;
+                    if (kvp.Value.UpdatedAt > 0)
+                        entryObj["updatedAt"] = kvp.Value.UpdatedAt;
+
+                    obj[kvp.Key] = entryObj;
+                }
+
+                string json = JsonSerializer.Serialize(obj, new JsonSerializerOptions { WriteIndented = true });
+                string tmpPath = path + ".tmp";
+                File.WriteAllText(tmpPath, json);
+                File.Move(tmpPath, path, overwrite: true);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static (string cjFile, CjRoot data)? FindAndLoadCj(string parentFolder)
         {
             if (!Directory.Exists(parentFolder)) return null;
@@ -85,6 +176,7 @@ namespace MangaViewer
             if (!Directory.Exists(parentFolder))
                 throw new DirectoryNotFoundException($"Parent folder not found: {parentFolder}");
 
+            var commonCache = LoadCommonCache();
             var dirs = Directory.GetDirectories(parentFolder, "*", SearchOption.TopDirectoryOnly);
             int total = dirs.Length;
             int processed = 0;
@@ -95,7 +187,7 @@ namespace MangaViewer
                 progress?.Report((processed, total, Path.GetFileName(dir)));
                 try
                 {
-                    folders[dir] = ScanFolderEntry(dir);
+                    folders[dir] = ScanFolderEntry(dir, commonCache);
                 }
                 catch
                 {
@@ -134,6 +226,7 @@ namespace MangaViewer
             if (!Directory.Exists(parentFolder))
                 throw new DirectoryNotFoundException($"Parent folder not found: {parentFolder}");
 
+            var commonCache = LoadCommonCache();
             var cjData = existing ?? new CjRoot { ParentFolder = parentFolder, Folders = new Dictionary<string, CjFolderEntry>() };
             cjData.Folders ??= new Dictionary<string, CjFolderEntry>();
 
@@ -156,14 +249,14 @@ namespace MangaViewer
                     {
                         if (folderMs > entry.UpdatedAt)
                         {
-                            cjData.Folders[dir] = ScanFolderEntry(dir);
+                            cjData.Folders[dir] = ScanFolderEntry(dir, commonCache);
                             updated++;
                         }
                         // 変化なしは保持（何もしない）
                     }
                     else
                     {
-                        cjData.Folders[dir] = ScanFolderEntry(dir);
+                        cjData.Folders[dir] = ScanFolderEntry(dir, commonCache);
                         cjData.Folders[dir].IsNew = true;
                         added++;
                     }
@@ -200,7 +293,7 @@ namespace MangaViewer
             catch { return 0; }
         }
 
-        private static CjFolderEntry ScanFolderEntry(string dir)
+        private static CjFolderEntry ScanFolderEntry(string dir, Dictionary<string, CommonCacheEntry>? commonCache)
         {
             int imageCount = 0;
             int cbzZipCount = 0;
@@ -216,13 +309,29 @@ namespace MangaViewer
             }
 
             int rating = RatingService.ReadRating(dir);
+            int maxReadVolIndex = -1;
+            int maxReadIndex = -1;
+            string folderName = Path.GetFileName(dir);
+
+            if (commonCache != null && commonCache.TryGetValue(folderName, out var seed))
+            {
+                if (rating == -1 && seed.Rating >= 0)
+                    rating = seed.Rating;
+                if (seed.MaxReadVolIndex >= 0)
+                    maxReadVolIndex = seed.MaxReadVolIndex;
+                if (seed.MaxReadIndex >= 0)
+                    maxReadIndex = seed.MaxReadIndex;
+            }
+
             // CBZありなら ImageCount=null、画像のみなら CbzZipCount=null（FolderService の規約に統一）
             return new CjFolderEntry
             {
-                FolderName = Path.GetFileName(dir),
+                FolderName = folderName,
                 ImageCount = cbzZipCount > 0 ? null : imageCount,
                 CbzZipCount = cbzZipCount > 0 ? cbzZipCount : null,
                 Rating = rating,
+                MaxReadVolIndex = maxReadVolIndex,
+                MaxReadIndex = maxReadIndex,
                 UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
         }
@@ -240,10 +349,6 @@ namespace MangaViewer
 
                 if (doc.RootElement.TryGetProperty("parentFolder", out var pf))
                     root.ParentFolder = pf.GetString() ?? "";
-                if (doc.RootElement.TryGetProperty("cjVersion", out var sv) && sv.ValueKind == JsonValueKind.Number)
-                    root.SharedVersion = sv.GetInt64();
-                if (doc.RootElement.TryGetProperty("localVersion", out var lv) && lv.ValueKind == JsonValueKind.Number)
-                    root.LocalVersion = lv.GetInt64();
                 if (doc.RootElement.TryGetProperty("lastWriter", out var lw) && lw.ValueKind == JsonValueKind.String)
                     root.LastWriter = lw.GetString() ?? "";
                 if (doc.RootElement.TryGetProperty("savedAtUtcMs", out var sa) && sa.ValueKind == JsonValueKind.Number)
@@ -267,6 +372,10 @@ namespace MangaViewer
                             cjEntry.UpdatedAt = ua.GetInt64();
                         if (entry.Value.TryGetProperty("isNew", out var nw) && nw.ValueKind == JsonValueKind.True)
                             cjEntry.IsNew = true;
+                        if (entry.Value.TryGetProperty("maxReadVolIndex", out var mrv) && mrv.ValueKind == JsonValueKind.Number)
+                            cjEntry.MaxReadVolIndex = mrv.GetInt32();
+                        if (entry.Value.TryGetProperty("maxReadIndex", out var mri) && mri.ValueKind == JsonValueKind.Number)
+                            cjEntry.MaxReadIndex = mri.GetInt32();
 
                         folders[entry.Name] = cjEntry;
                     }
@@ -290,32 +399,42 @@ namespace MangaViewer
                 string localPath = AppPaths.GetCacheFilePath(parentFolder);
                 string sharedPath = GetSharedCacheFilePath(parentFolder);
 
-                var localExisting = LoadCjFromFile(localPath);
-                var sharedExisting = TryLoadShared(sharedPath, out bool sharedReadable);
-
-                long baseShared = Math.Max(cjRoot.SharedVersion, Math.Max(localExisting?.SharedVersion ?? 0, sharedExisting?.SharedVersion ?? 0));
                 cjRoot.SavedAtUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 cjRoot.LastWriter = writerId;
 
+                bool localOk = TryWriteAtomic(localPath, cjRoot, makeConflictCopy: false);
+
+                bool sharedOk = false;
+                var sharedExisting = TryLoadShared(sharedPath, out bool sharedReadable);
+                long sharedBeforeWrite = GetFileLastWriteUtcMs(sharedPath);
+                long expectedSharedTs = cjRoot.SharedFileTimestampUtcMs;
+
                 if (sharedReadable)
                 {
-                    cjRoot.SharedVersion = Math.Max(1, baseShared + 1);
-                    cjRoot.LocalVersion = 0;
+                    bool canWriteShared = true;
+                    if (expectedSharedTs <= 0 && sharedExisting != null)
+                    {
+                        canWriteShared = false;
+                        StartupHandler.WriteStartupLog($"[CJ-SYNC] skip shared write: shared appeared after load path={sharedPath}");
+                    }
+                    else if (expectedSharedTs > 0 && expectedSharedTs != sharedBeforeWrite)
+                    {
+                        canWriteShared = false;
+                        StartupHandler.WriteStartupLog($"[CJ-SYNC] skip shared write: shared changed by another writer path={sharedPath} expectedTs={expectedSharedTs} actualTs={sharedBeforeWrite}");
+                    }
+
+                    if (canWriteShared)
+                    {
+                        sharedOk = TryWriteAtomic(sharedPath, cjRoot, makeConflictCopy: false);
+                    }
                 }
-                else
-                {
-                    long baseLocal = Math.Max(cjRoot.LocalVersion, localExisting?.LocalVersion ?? 0);
-                    cjRoot.LocalVersion = Math.Max(1, baseLocal + 1);
-                    if (cjRoot.SharedVersion <= 0)
-                        cjRoot.SharedVersion = Math.Max(1, baseShared);
-                }
 
-                EnsureVersionDefaults(cjRoot);
+                cjRoot.SharedFileTimestampUtcMs = sharedOk
+                    ? GetFileLastWriteUtcMs(sharedPath)
+                    : sharedBeforeWrite;
+                cjRoot.LocalFileTimestampUtcMs = localOk ? GetFileLastWriteUtcMs(localPath) : cjRoot.LocalFileTimestampUtcMs;
 
-                bool localOk = TryWriteAtomic(localPath, cjRoot, makeConflictCopy: false);
-                bool sharedOk = sharedReadable && TryWriteAtomic(sharedPath, cjRoot, makeConflictCopy: false);
-
-                StartupHandler.WriteStartupLog($"[CJ-SYNC] write local={(localOk ? "ok" : "ng")} shared={(sharedOk ? "ok" : "ng")} sharedVer={cjRoot.SharedVersion} localVer={cjRoot.LocalVersion}");
+                StartupHandler.WriteStartupLog($"[CJ-SYNC] write local={(localOk ? "ok" : "ng")} shared={(sharedOk ? "ok" : "ng")} localTs={cjRoot.LocalFileTimestampUtcMs} sharedTs={cjRoot.SharedFileTimestampUtcMs}");
             }
         }
 
@@ -331,32 +450,93 @@ namespace MangaViewer
 
             var local = LoadCjFromFile(localPath);
             var shared = TryLoadShared(sharedPath, out bool sharedReadable);
+            long localTs = GetFileLastWriteUtcMs(localPath);
+            long sharedTs = GetFileLastWriteUtcMs(sharedPath);
 
             StartupHandler.WriteStartupLog($"[CJ-SYNC] read local={(local != null ? "ok" : "ng")} shared={(shared != null ? "ok" : "ng")}");
+            StartupHandler.WriteStartupLog($"[KEY3] local/shared found local={(local != null ? "yes" : "no")} shared={(shared != null ? "yes" : "no")} parent={parentFolder}");
 
             if (local == null && shared == null)
+            {
+                StartupHandler.WriteStartupLog("[KEY3] shared->local copied=no");
                 return null;
+            }
 
-            if (local != null) EnsureVersionDefaults(local);
-            if (shared != null) EnsureVersionDefaults(shared);
+            if (local != null && shared == null)
+            {
+                local.LocalFileTimestampUtcMs = localTs;
+                local.SharedFileTimestampUtcMs = 0;
+                StartupHandler.WriteStartupLog("[KEY3] shared->local copied=no");
+                return (localPath, local);
+            }
 
-            var winner = SelectWinner(local, shared);
-            if (winner == null)
-                return null;
+            if (shared != null && local == null)
+            {
+                var localBase = CloneCj(shared);
+                bool copied = TryWriteAtomic(localPath, localBase, makeConflictCopy: false);
+                localBase.LocalFileTimestampUtcMs = copied ? GetFileLastWriteUtcMs(localPath) : 0;
+                localBase.SharedFileTimestampUtcMs = sharedTs;
+                StartupHandler.WriteStartupLog($"[CJ-SYNC] local missing -> copied shared to local result={(copied ? "ok" : "ng")}");
+                StartupHandler.WriteStartupLog($"[KEY3] shared->local copied={(copied ? "yes" : "no")}");
+                return (localPath, localBase);
+            }
 
-            var selected = winner.Value;
+            if (local != null && shared != null && localTs < sharedTs)
+            {
+                var localBase = CloneCj(shared);
+                bool copied = TryWriteAtomic(localPath, localBase, makeConflictCopy: false);
+                localBase.LocalFileTimestampUtcMs = copied ? GetFileLastWriteUtcMs(localPath) : localTs;
+                localBase.SharedFileTimestampUtcMs = sharedTs;
+                StartupHandler.WriteStartupLog($"[CJ-SYNC] shared newer -> copied to local result={(copied ? "ok" : "ng")}");
+                StartupHandler.WriteStartupLog($"[KEY3] shared->local copied={(copied ? "yes" : "no")}");
+                return (localPath, localBase);
+            }
 
-            if (local == null && selected.Source == "shared")
-                TryWriteAtomic(localPath, selected.Data, makeConflictCopy: false);
-            else if (shared == null && sharedReadable && selected.Source == "local")
-                TryWriteAtomic(sharedPath, selected.Data, makeConflictCopy: false);
-            else if (local != null && shared != null && selected.Source == "local" && sharedReadable)
-                TryRepair(sharedPath, shared, selected.Data);
-            else if (local != null && shared != null && selected.Source == "shared")
-                TryRepair(localPath, local, selected.Data);
+            local!.LocalFileTimestampUtcMs = localTs;
+            local.SharedFileTimestampUtcMs = sharedTs;
+            StartupHandler.WriteStartupLog("[KEY3] shared->local copied=no");
+            return (localPath, local);
+        }
 
-            StartupHandler.WriteStartupLog($"[CJ-SYNC] winner={selected.Source} reason={selected.Reason} sharedVer={selected.Data.SharedVersion} localVer={selected.Data.LocalVersion}");
-            return (selected.Source == "shared" ? sharedPath : localPath, selected.Data);
+        private static long GetFileLastWriteUtcMs(string path)
+        {
+            try
+            {
+                if (!File.Exists(path))
+                    return 0;
+                return new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds();
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        private static CjRoot CloneCj(CjRoot src)
+        {
+            return new CjRoot
+            {
+                ParentFolder = src.ParentFolder,
+                LastWriter = src.LastWriter,
+                SavedAtUtcMs = src.SavedAtUtcMs,
+                Folders = src.Folders.ToDictionary(
+                    kvp => kvp.Key,
+                    kvp => new CjFolderEntry
+                    {
+                        FolderName = kvp.Value.FolderName,
+                        CbzZipCount = kvp.Value.CbzZipCount,
+                        ImageCount = kvp.Value.ImageCount,
+                        Rating = kvp.Value.Rating,
+                        UpdatedAt = kvp.Value.UpdatedAt,
+                        IsNew = kvp.Value.IsNew,
+                        IsReadComplete = kvp.Value.IsReadComplete,
+                        MaxReadVolIndex = kvp.Value.MaxReadVolIndex,
+                        MaxReadIndex = kvp.Value.MaxReadIndex,
+                    },
+                    StringComparer.OrdinalIgnoreCase),
+                SharedFileTimestampUtcMs = src.SharedFileTimestampUtcMs,
+                LocalFileTimestampUtcMs = src.LocalFileTimestampUtcMs,
+            };
         }
 
         private static void TryRepair(string targetPath, CjRoot current, CjRoot winner)
@@ -364,32 +544,6 @@ namespace MangaViewer
             bool sameContent = ComputeHash(current) == ComputeHash(winner);
             bool ok = TryWriteAtomic(targetPath, winner, makeConflictCopy: !sameContent);
             StartupHandler.WriteStartupLog($"[CJ-SYNC] repair target={targetPath} result={(ok ? "ok" : "ng")}");
-        }
-
-        private static (string Source, string Reason, CjRoot Data)? SelectWinner(CjRoot? local, CjRoot? shared)
-        {
-            if (local == null && shared == null) return null;
-            if (local != null && shared == null) return ("local", "single", local);
-            if (local == null && shared != null) return ("shared", "single", shared);
-
-            int cmp = CompareVersion(local!, shared!);
-            if (cmp > 0) return ("local", "version", local!);
-            if (cmp < 0) return ("shared", "version", shared!);
-
-            long localTime = local!.SavedAtUtcMs;
-            long sharedTime = shared!.SavedAtUtcMs;
-            if (localTime > sharedTime) return ("local", "time", local);
-            if (localTime < sharedTime) return ("shared", "time", shared);
-
-            int writerCmp = string.Compare(local.LastWriter ?? string.Empty, shared.LastWriter ?? string.Empty, StringComparison.OrdinalIgnoreCase);
-            return writerCmp >= 0 ? ("local", "writer", local) : ("shared", "writer", shared);
-        }
-
-        private static int CompareVersion(CjRoot a, CjRoot b)
-        {
-            if (a.SharedVersion != b.SharedVersion)
-                return a.SharedVersion.CompareTo(b.SharedVersion);
-            return a.LocalVersion.CompareTo(b.LocalVersion);
         }
 
         private static CjRoot? TryLoadShared(string sharedPath, out bool sharedReadable)
@@ -440,14 +594,6 @@ namespace MangaViewer
             {
                 return Environment.MachineName;
             }
-        }
-
-        private static void EnsureVersionDefaults(CjRoot data)
-        {
-            if (data.SharedVersion <= 0) data.SharedVersion = 1;
-            if (data.LocalVersion < 0) data.LocalVersion = 0;
-            if (data.SavedAtUtcMs <= 0) data.SavedAtUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            if (string.IsNullOrWhiteSpace(data.LastWriter)) data.LastWriter = Environment.MachineName;
         }
 
         private static string ComputeHash(CjRoot data)
@@ -518,8 +664,6 @@ namespace MangaViewer
             var obj = new Dictionary<string, object>
             {
                 ["parentFolder"] = data.ParentFolder,
-                ["cjVersion"] = data.SharedVersion,
-                ["localVersion"] = data.LocalVersion,
                 ["lastWriter"] = data.LastWriter,
                 ["savedAtUtcMs"] = data.SavedAtUtcMs,
                 ["folders"] = new Dictionary<object, object>()
@@ -540,6 +684,11 @@ namespace MangaViewer
                     entryObj["imageCount"] = kvp.Value.ImageCount.Value;
                 if (kvp.Value.IsNew)
                     entryObj["isNew"] = true;
+
+                if (kvp.Value.MaxReadVolIndex >= 0)
+                    entryObj["maxReadVolIndex"] = kvp.Value.MaxReadVolIndex;
+                if (kvp.Value.MaxReadIndex >= 0)
+                    entryObj["maxReadIndex"] = kvp.Value.MaxReadIndex;
 
                 ((Dictionary<object, object>)obj["folders"])[kvp.Key] = entryObj;
             }
