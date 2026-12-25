@@ -245,33 +245,55 @@ namespace MangaViewer
         // D3 キー�E�DBList モード固定（フォルダ選抁EↁECJ Load/Create�E�E
         private static void HandleD3Key(INavigationActions nav)
         {
-            using (var dialog = new FolderBrowserDialog())
+            var owner = nav as IWin32Window;
+            var pickerResult = IsolatedFolderPicker.ShowDialog(owner);
+            if (pickerResult.Status == IsolatedFolderPickerStatus.Selected)
             {
-                var result = dialog.ShowDialog();
-                if (result == DialogResult.OK && !string.IsNullOrEmpty(dialog.SelectedPath))
-                {
-                    string selectedPath = dialog.SelectedPath;
+                string selectedPath = pickerResult.SelectedPath;
+                StartupHandler.WriteStartupLog($"[KEY3] path selected={selectedPath}");
+                StartupHandler.WriteStartupLog("[KEY3] flow=load-or-create");
 
-                    StartupHandler.WriteStartupLog($"[KEY3] path selected={selectedPath}");
-                    StartupHandler.WriteStartupLog("[KEY3] flow=load-or-create");
+                // キー3は常に LoadCjForParent を通し、
+                // LoadCjForParentInternal(autoCreate:true) に既存読込/新規作成を委譲する。
+                nav.LoadCjForParent(selectedPath);
+                return;
+            }
 
-                    // キー3は常に LoadCjForParent を通し、
-                    // LoadCjForParentInternal(autoCreate:true) に既存読込/新規作成を委譲する。
-                    nav.LoadCjForParent(selectedPath);
-                }
+            if (pickerResult.Status == IsolatedFolderPickerStatus.Failed)
+            {
+                StartupHandler.WriteErrorLog(
+                    $"[KEY3] isolated folder picker failed: exitCode={pickerResult.ExitCode} error={pickerResult.ErrorOutput}");
+
+                MessageBox.Show(
+                    "フォルダー選択ダイアログが異常終了しました。外部シェル拡張の影響が疑われます。",
+                    "フォルダー選択エラー",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
             }
         }
 
         // 後方互換用�E�外部から呼ばれてぁE��可能性のため残す�E�E
         private static void HandleRootFolderChange(INavigationActions nav)
         {
-            using (var dialog = new FolderBrowserDialog())
+            var owner = nav as IWin32Window;
+            var pickerResult = IsolatedFolderPicker.ShowDialog(owner);
+            if (pickerResult.Status == IsolatedFolderPickerStatus.Selected)
             {
-                if (dialog.ShowDialog() == DialogResult.OK)
-                {
-                    string rootPath = dialog.SelectedPath;
-                    nav.ChangeRootFolder(rootPath);
-                }
+                string rootPath = pickerResult.SelectedPath;
+                nav.ChangeRootFolder(rootPath);
+                return;
+            }
+
+            if (pickerResult.Status == IsolatedFolderPickerStatus.Failed)
+            {
+                StartupHandler.WriteErrorLog(
+                    $"[RootFolderChange] isolated folder picker failed: exitCode={pickerResult.ExitCode} error={pickerResult.ErrorOutput}");
+
+                MessageBox.Show(
+                    "フォルダー選択ダイアログが異常終了しました。外部シェル拡張の影響が疑われます。",
+                    "フォルダー選択エラー",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
             }
         }
 

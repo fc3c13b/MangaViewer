@@ -924,19 +924,24 @@ namespace MangaViewer
         // Root folder dialog + ChangeRootFolder delegated.
         public void ShowRootFolderDialog()
         {
-            using (var dialog = new FolderBrowserDialog())
+            var pickerResult = IsolatedFolderPicker.ShowDialog(this);
+            if (pickerResult.Status == IsolatedFolderPickerStatus.Selected)
             {
-                if (!string.IsNullOrEmpty(_settings.LastRootFolder) && Directory.Exists(_settings.LastRootFolder))
-                    dialog.SelectedPath = _settings.LastRootFolder;
+                FormNavigator.ChangeRootFolder(this, pickerResult.SelectedPath);
+                return;
+            }
 
-                var result = this.InvokeRequired
-                    ? (DialogResult)this.Invoke((Func<DialogResult>)(() => dialog.ShowDialog(this)))
-                    : dialog.ShowDialog(this);
+            if (pickerResult.Status == IsolatedFolderPickerStatus.Failed)
+            {
+                StartupHandler.WriteErrorLog(
+                    $"[ShowRootFolderDialog] isolated folder picker failed: exitCode={pickerResult.ExitCode} error={pickerResult.ErrorOutput}");
 
-                if (result == DialogResult.OK && !string.IsNullOrEmpty(dialog.SelectedPath))
-                {
-                    FormNavigator.ChangeRootFolder(this, dialog.SelectedPath);
-                }
+                MessageBox.Show(
+                    this,
+                    "フォルダー選択ダイアログが異常終了しました。外部シェル拡張の影響が疑われます。",
+                    "フォルダー選択エラー",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
             }
         }
 

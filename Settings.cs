@@ -3,6 +3,12 @@ using System.Collections.Generic;
 
 namespace MangaViewer
 {
+    public enum FolderPickerMode
+    {
+        IsolatedExplorer = 0,
+        CustomModal = 1
+    }
+
     /// <summary>
     /// アプリケーション設定のデータモデル。
     /// setting.json に読み書きされる値を保持する。
@@ -85,6 +91,9 @@ namespace MangaViewer
         /// 2 = 評価値がついていないコンテンツを表示する（リスト上位優先）
         /// </summary>
         public int StartupDisplayMode { get; set; } = 0;
+
+        /// <summary>フォルダー選択ダイアログの方式（0=分離したExplorer風, 1=自前モーダル）</summary>
+        public FolderPickerMode FolderPickerMode { get; set; } = FolderPickerMode.IsolatedExplorer;
 
         /// <summary>
         /// デフォルト設定（ファイルがない場合に使用）

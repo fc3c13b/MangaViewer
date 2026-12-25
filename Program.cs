@@ -12,8 +12,14 @@ namespace MangaViewer
     class Program
     {
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
+            if (IsolatedFolderPicker.IsHelperMode(args))
+            {
+                Environment.ExitCode = IsolatedFolderPicker.RunHelper();
+                return;
+            }
+
             LogWriter.WriteStartupLog("=== MangaViewer Starting ===");
             if (!ValidateRuntimeAgainstProject())
                 return;

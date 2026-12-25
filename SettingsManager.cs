@@ -209,6 +209,13 @@ namespace MangaViewer
                 settings.StartupDisplayMode = (val >= 0 && val <= 2) ? val : 0;
             }
 
+            // FolderPickerMode: 0/1
+            if (root.TryGetProperty("FolderPickerMode", out var fpm) && fpm.ValueKind == JsonValueKind.Number)
+            {
+                int val = fpm.GetInt32();
+                settings.FolderPickerMode = val == 1 ? FolderPickerMode.CustomModal : FolderPickerMode.IsolatedExplorer;
+            }
+
             return (settings, errors);
         }
 
@@ -238,7 +245,8 @@ namespace MangaViewer
                     { "MinEvaluationFilterEnabled", settings.MinEvaluationFilterEnabled },
                     { "MinEvaluationEqualFilter", settings.MinEvaluationEqualFilter },
                     { "WaitForFullCbzDownload", settings.WaitForFullCbzDownload },
-                    { "StartupDisplayMode", settings.StartupDisplayMode }
+                    { "StartupDisplayMode", settings.StartupDisplayMode },
+                    { "FolderPickerMode", (int)settings.FolderPickerMode }
                 };
 
                 File.WriteAllText(AppPaths.SettingsFilePath, JsonSerializer.Serialize(obj, JsonOptions));
