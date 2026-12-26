@@ -92,7 +92,7 @@ namespace MangaViewer
         /// </summary>
         public int StartupDisplayMode { get; set; } = 0;
 
-        /// <summary>フォルダー選択ダイアログの方式（0=分離したExplorer風, 1=自前モーダル）</summary>
+        /// <summary>フォルダー選択ダイアログ方式（互換用。現在は分離したExplorer風を使用）</summary>
         public FolderPickerMode FolderPickerMode { get; set; } = FolderPickerMode.IsolatedExplorer;
 
         /// <summary>

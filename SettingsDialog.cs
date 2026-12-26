@@ -20,7 +20,6 @@ namespace MangaViewer
         private Label labelVersion = null!;
         private Button btnOk = null!;
         private Button btnCancel = null!;
-        private Button btnCopyLatestCj = null!;
 
         // 最小表示枚数設定用コントロール
         private NumericUpDown numMinDisplayCount = null!;
@@ -112,14 +111,11 @@ namespace MangaViewer
 
         // 起動時に表示するコンテンツの選択メニュー
         private ComboBox cmbStartupDisplayMode = null!;
-        private ComboBox cmbFolderPickerMode = null!;
 
         /// <summary>
         /// 起動時に表示するコンテンツ（0=リスト先頭, 1=前回表示, 2=未評価）
         /// </summary>
         public int StartupDisplayModeValue => Math.Max(0, cmbStartupDisplayMode.SelectedIndex);
-        public FolderPickerMode FolderPickerModeValue =>
-            cmbFolderPickerMode.SelectedIndex == 1 ? FolderPickerMode.CustomModal : FolderPickerMode.IsolatedExplorer;
 
         public SettingsDialog()
         {
@@ -453,43 +449,6 @@ namespace MangaViewer
             cmbStartupDisplayMode.SelectedIndex = 0;
             this.Controls.Add(cmbStartupDisplayMode);
 
-            Label labelFolderPickerSection = new Label
-            {
-                Text = "フォルダー選択ダイアログ",
-                AutoSize = true,
-                ForeColor = Color.LimeGreen,
-                Font = new System.Drawing.Font("Meiryo UI", 10F, FontStyle.Bold),
-                Location = new System.Drawing.Point(20, 615),
-            };
-            this.Controls.Add(labelFolderPickerSection);
-
-            cmbFolderPickerMode = new ComboBox
-            {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                Location = new System.Drawing.Point(20, 643),
-                Size = new System.Drawing.Size(360, 28),
-                ForeColor = Color.White,
-                BackColor = Color.FromArgb(60, 60, 60),
-                FlatStyle = FlatStyle.Flat,
-                Font = new System.Drawing.Font("Meiryo UI", 9F),
-            };
-            cmbFolderPickerMode.Items.AddRange(new object[]
-            {
-                "分離したExplorer風ダイアログ（既定）",
-                "自前フォルダー選択モーダル（安定優先）",
-            });
-            cmbFolderPickerMode.SelectedIndex = 0;
-            this.Controls.Add(cmbFolderPickerMode);
-
-            // 最新CJをコピーする
-            btnCopyLatestCj = new Button
-            {
-                Text = "最新CJをコピーする",
-                Size = new System.Drawing.Size(180, 30),
-                Location = new System.Drawing.Point(20, 685),
-            };
-            this.Controls.Add(btnCopyLatestCj);
-
             // バージョン表示ラベル（下部：Constants から一元取得）
             labelVersion = new Label
             {
@@ -507,6 +466,7 @@ namespace MangaViewer
                 Text = "OK",
                 Size = new System.Drawing.Size(100, 30),
                 Location = new System.Drawing.Point(this.ClientSize.Width / 2 - 120, this.ClientSize.Height - 45),
+                ForeColor = Color.White,
             };
             btnOk.Click += BtnOk_Click;
             this.Controls.Add(btnOk);
@@ -518,6 +478,7 @@ namespace MangaViewer
                 Size = new System.Drawing.Size(100, 30),
                 Location = new System.Drawing.Point(this.ClientSize.Width / 2 + 20, this.ClientSize.Height - 45),
                 DialogResult = DialogResult.Cancel,
+                ForeColor = Color.White,
             };
             this.Controls.Add(btnCancel);
 
@@ -624,7 +585,6 @@ namespace MangaViewer
             bool minEvalEqualFilter = false;
             bool waitForFullCbzDownload = false;
             int startupDisplayMode = 0;
-            int folderPickerMode = 0;
 
             if (File.Exists(SettingsFilePath))
             {
@@ -718,14 +678,6 @@ namespace MangaViewer
                             startupDisplayMode = val;
                     }
 
-                    if (doc.RootElement.TryGetProperty("FolderPickerMode", out var fpmProp)
-                        && fpmProp.ValueKind == JsonValueKind.Number)
-                    {
-                        int val = fpmProp.GetInt32();
-                        if (val == 0 || val == 1)
-                            folderPickerMode = val;
-                    }
-
                     // 設定値が存在しなかった場合はデフォルト値を保存（新旧互換対応）
                     bool countExists = doc.RootElement.TryGetProperty("MinDisplayCount", out _);
                     bool maxCountExists = doc.RootElement.TryGetProperty("MaxDisplayCount", out _);
@@ -783,9 +735,6 @@ namespace MangaViewer
             // 起動時の表示設定を反映
             if (startupDisplayMode >= 0 && startupDisplayMode < cmbStartupDisplayMode.Items.Count)
                 cmbStartupDisplayMode.SelectedIndex = startupDisplayMode;
-
-            if (folderPickerMode >= 0 && folderPickerMode < cmbFolderPickerMode.Items.Count)
-                cmbFolderPickerMode.SelectedIndex = folderPickerMode;
 
             // 初期値でフィルター統計を表示
             UpdateFilterStats();
@@ -860,7 +809,8 @@ namespace MangaViewer
 
                 // 起動時の表示設定
                 existing["StartupDisplayMode"] = JsonSerializer.SerializeToElement(Math.Max(0, cmbStartupDisplayMode.SelectedIndex));
-                existing["FolderPickerMode"] = JsonSerializer.SerializeToElement(Math.Max(0, cmbFolderPickerMode.SelectedIndex));
+                // フォルダー選択方式の切り替えUIは廃止し、分離したExplorer風を固定で保存する。
+                existing["FolderPickerMode"] = JsonSerializer.SerializeToElement((int)FolderPickerMode.IsolatedExplorer);
 
                 // 旧キーの削除（RatingOneKeywords, DbFilterGreaterOrEqual, DbMinDisplayCount, etc.）
                 existing.Remove("RatingOneKeywords");
