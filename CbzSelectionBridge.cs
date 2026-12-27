@@ -67,14 +67,13 @@ namespace MangaViewer
         /// <summary>
         /// ListBox の描画イベントハンドラ。キャッシュ状態に応じてテキスト色を切り替えます。
         /// </summary>
-        internal static void DrawItemHandler(object sender, DrawItemEventArgs e)
+        internal static void DrawItemHandler(object? sender, DrawItemEventArgs e)
         {
-            if (e.Index < 0) return;
-            var listBox = (ListBox)sender;
+            if (e.Index < 0 || sender is not ListBox listBox) return;
             var fullPath = listBox.Items[e.Index].ToString();
             if (string.IsNullOrWhiteSpace(fullPath)) return;
 
-            var form = (Form1)listBox.FindForm();
+            var form = listBox.FindForm() as Form1;
             if (form == null || form._cbzManager == null) return;
 
             Color textColor = Color.Blue;

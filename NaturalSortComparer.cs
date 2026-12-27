@@ -14,7 +14,7 @@ namespace MangaViewer
 
         public static readonly NaturalSortComparer Default = new();
 
-        public int Compare(string x, string y)
+        public int Compare(string? x, string? y)
         {
             if (x == null && y == null) return 0;
             if (x == null) return -1;

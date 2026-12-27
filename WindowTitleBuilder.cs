@@ -50,6 +50,15 @@ namespace MangaViewer
                 titleBase = $"{baseTitle} - DBList {label}";
             }
 
+            var folders = form._activeCjData?.Folders;
+            int totalCount = folders?.Count ?? 0;
+            PlaybackHistoryService.EnsureLoaded(form._settings);
+            int readCount = folders?.Count(folder =>
+                folder.Value.IsReadComplete || folder.Value.Rating >= 0 ||
+                folder.Value.MaxReadVolIndex >= 0 || folder.Value.MaxReadIndex >= 0 ||
+                PlaybackHistoryService.Get(folder.Key) != null) ?? 0;
+            titleBase += $" - {readCount}/{form._folderList.Count}/{totalCount}";
+
             string cbzList = BuildCbzCacheList(form);
             form.Text = string.IsNullOrEmpty(cbzList) ? titleBase : $"{titleBase} {cbzList}";
         }

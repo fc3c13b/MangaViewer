@@ -308,7 +308,7 @@ namespace MangaViewer
                 // The original implementation mistakenly passed the folderPath
                 // directly, causing FindAndLoadCj to search for a CJ file in the
                 // leaf folder itself, which of course does not exist.
-                string parentFolder = Path.GetDirectoryName(folderPath);
+                string? parentFolder = Path.GetDirectoryName(folderPath);
                 if (string.IsNullOrEmpty(parentFolder)) return;
                 var cjInfo = CjService.FindAndLoadCj(parentFolder);
                 if (cjInfo == null) return;

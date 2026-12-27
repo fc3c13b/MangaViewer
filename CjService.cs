@@ -425,13 +425,13 @@ namespace MangaViewer
 
                     if (canWriteShared)
                     {
-                        sharedOk = TryWriteAtomic(sharedPath, cjRoot, makeConflictCopy: false);
+                        sharedOk = TryWriteAtomic(sharedPath, cjRoot, makeConflictCopy: false, expectedTimestamp: expectedSharedTs);
                     }
                 }
 
                 cjRoot.SharedFileTimestampUtcMs = sharedOk
                     ? GetFileLastWriteUtcMs(sharedPath)
-                    : sharedBeforeWrite;
+                    : expectedSharedTs;
                 cjRoot.LocalFileTimestampUtcMs = localOk ? GetFileLastWriteUtcMs(localPath) : cjRoot.LocalFileTimestampUtcMs;
 
                 StartupHandler.WriteStartupLog($"[CJ-SYNC] write local={(localOk ? "ok" : "ng")} shared={(sharedOk ? "ok" : "ng")} localTs={cjRoot.LocalFileTimestampUtcMs} sharedTs={cjRoot.SharedFileTimestampUtcMs}");
@@ -615,8 +615,9 @@ namespace MangaViewer
             return Convert.ToHexString(sha.ComputeHash(bytes));
         }
 
-        private static bool TryWriteAtomic(string path, CjRoot data, bool makeConflictCopy)
+        internal static bool TryWriteAtomic(string path, CjRoot data, bool makeConflictCopy, long? expectedTimestamp = null)
         {
+            string? tmpPath = null;
             try
             {
                 string? dir = Path.GetDirectoryName(path);
@@ -625,7 +626,11 @@ namespace MangaViewer
 
                 Directory.CreateDirectory(dir);
 
-                string tmpPath = path + ".tmp";
+                using var writeLock = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                if (expectedTimestamp.HasValue && GetFileLastWriteUtcMs(path) != expectedTimestamp.Value)
+                    throw new IOException("CJ file changed before it could be saved.");
+
+                tmpPath = path + ".tmp-" + Guid.NewGuid().ToString("N");
                 string bakPath = path + ".bak";
                 string conflictPath = path + ".conflict";
 
@@ -636,26 +641,25 @@ namespace MangaViewer
                 {
                     if (makeConflictCopy)
                     {
-                        try { File.Copy(path, conflictPath, overwrite: true); } catch { }
+                        File.Copy(path, conflictPath, overwrite: true);
                     }
-
-                    try
-                    {
-                        if (File.Exists(bakPath)) File.Delete(bakPath);
-                        File.Move(path, bakPath);
-                    }
-                    catch
-                    {
-                        // bak化できない場合でも上書きを試す
-                    }
+                    File.Replace(tmpPath, path, bakPath);
                 }
-
-                File.Move(tmpPath, path, overwrite: true);
+                else
+                    File.Move(tmpPath, path);
                 return true;
             }
-            catch
+            catch (Exception ex)
             {
+                LogWriter.WriteErrorLog($"[CJ-SYNC] write failed: {path}: {ex}");
                 return false;
+            }
+            finally
+            {
+                if (tmpPath != null)
+                {
+                    try { File.Delete(tmpPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                }
             }
         }
 

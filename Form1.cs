@@ -309,11 +309,14 @@ namespace MangaViewer
         
         /// <summary>
         /// 起動時に表示すべきコンテンツのフォルダリスト上のインデックスを解決して返す。
-        /// StartupDisplayMode の設定に関わらず、常に前回表示していたフォルダを優先して復元する。
+        /// 未評価を優先する設定では表示リスト内の最初の未評価フォルダを選ぶ。
         /// </summary>
         internal int ResolveStartupFolderIndex()
         {
             if (_folderList.Count == 0) return 0;
+
+            if (_settings.StartupDisplayMode == 2)
+                return StartupFolderSelector.FindFirstUnrated(_folderList, _activeCjData);
 
             PlaybackHistoryService.EnsureLoaded(_settings);
 

@@ -372,7 +372,7 @@ namespace MangaViewer
                 displayed.Add(imagePaths[startIndex + i]);
             _imageService.SetProtectedPaths(displayed);
 
-            StartupHandler.WriteStartupLog($"[DisplayManager] pictureBoxes.Length={pictureBoxes.Length}, count={count}");
+            StartupHandler.WriteStartupLog($"[DisplayManager] pictureBoxes.Length={pictureBoxes?.Length ?? 0}, count={count}");
 
             CancelRender();
             var renderCts = new System.Threading.CancellationTokenSource();

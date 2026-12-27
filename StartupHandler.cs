@@ -120,7 +120,7 @@ namespace MangaViewer
                     {
                         WriteStartupLog($"[Startup] Final OK path: DBList={form._folderList.Count}");
 
-                        // 起動時は StartupDisplayMode の設定に関わらず、前回フォルダ＋巻＋ページを復元する。
+                        // 未評価を優先する設定を考慮してフォルダを選択する。
                         form._currentFolderIndex = form.ResolveStartupFolderIndex();
 
                         string selectedFolder = EnsureValidFolderIndex(form);

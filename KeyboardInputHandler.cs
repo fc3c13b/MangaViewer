@@ -439,7 +439,7 @@ namespace MangaViewer
         {
             try
             {
-                string parentDir = Path.GetDirectoryName(folderPath);
+                string? parentDir = Path.GetDirectoryName(folderPath);
                 if (string.IsNullOrEmpty(parentDir) || !Directory.Exists(parentDir))
                     return 0;
 

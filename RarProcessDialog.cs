@@ -12,14 +12,14 @@ namespace MangaViewer
     internal class RarProcessDialog : Form
     {
         private readonly List<RarProcessItem> _items;
-        private DataGridView _grid;
-        private Label _labelInfo;
-        private Button _btnOk;
-        private Button _btnCancel;
-        private Button _btnSelectAll;
-        private Button _btnDeselectAll;
-        private CancellationTokenSource _cts;
-        private Task _processTask;
+        private DataGridView _grid = null!;
+        private Label _labelInfo = null!;
+        private Button _btnOk = null!;
+        private Button _btnCancel = null!;
+        private Button _btnSelectAll = null!;
+        private Button _btnDeselectAll = null!;
+        private CancellationTokenSource? _cts;
+        private Task? _processTask;
 
         public RarProcessDialog(List<RarProcessItem> items)
         {
@@ -206,7 +206,7 @@ namespace MangaViewer
             _grid.Invalidate();
         }
 
-        private async void BtnOk_Click(object sender, EventArgs e)
+        private async void BtnOk_Click(object? sender, EventArgs e)
         {
             if (!_items.Any(i => i.Selected))
             {

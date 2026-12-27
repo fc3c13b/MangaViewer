@@ -147,8 +147,9 @@ namespace MangaViewer
                             && entryMap.TryGetValue(key, out var entry))
                         {
                             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                            try { WriteEntryAtomicSharp(entry, dest); } catch { }
+                            WriteEntryAtomicSharp(entry, dest);
                         }
+                        if (!File.Exists(dest)) throw new IOException($"Cache page could not be extracted: {dest}");
                         done++;
                         progress?.Invoke(done, total);
                     }
@@ -166,24 +167,27 @@ namespace MangaViewer
                             if (entry != null)
                             {
                                 Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                                try { WriteEntryAtomic(entry, dest); } catch { }
+                                WriteEntryAtomic(entry, dest);
                             }
                         }
+                        if (!File.Exists(dest)) throw new IOException($"Cache page could not be extracted: {dest}");
                         done++;
                         progress?.Invoke(done, total);
                     }
                 }
 
                 ct.ThrowIfCancellationRequested();
+                if (orderedDest.Any(path => !File.Exists(path)))
+                    throw new IOException($"Cache is incomplete: {cacheDir}");
                 File.WriteAllText(Path.Combine(cacheDir, CbzManager.CacheCompleteMarkerFileName), string.Empty);
             }
             catch (OperationCanceledException)
             {
                 // 中断: .complete は書かない。
             }
-            catch
+            catch (Exception ex)
             {
-                // その他失敗も .complete は書かない。
+                LogWriter.WriteErrorLog($"[CBZ] Extraction failed: {cbzFile}: {ex}");
             }
             finally
             {

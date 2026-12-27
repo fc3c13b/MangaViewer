@@ -56,6 +56,8 @@ namespace MangaViewer
                 }
             }
 
+            form.ScheduleWindowTitleUpdate();
+
             if (form._folderList.Count > 0)
             {
                 int idx = form._folderList.IndexOf(form._currentFolder);
@@ -333,6 +335,7 @@ namespace MangaViewer
                         if (form._activeCjData.Folders.TryGetValue(form._currentFolder, out var entry))
                         {
                             entry.IsReadComplete = true;
+                            form.ScheduleWindowTitleUpdate();
                             StartupHandler.WriteStartupLog($"[READ-COMPLETE] marked {form._currentFolder}");
                         }
                     }

@@ -26,6 +26,7 @@ namespace MangaViewer.Tests
         }
 
         [Test]
+        [Explicit("Requires a user-specific RAR file and is intended for manual performance checks.")]
         public async Task Test_RarExtraction_AndZip_Verify()
         {
             // Arrange

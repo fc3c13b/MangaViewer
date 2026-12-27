@@ -213,6 +213,7 @@ namespace MangaViewer
             }
 
             PlaybackHistoryService.EnsureLoaded(form._settings);
+            bool isFirstRead = PlaybackHistoryService.Get(key) == null;
             PlaybackHistoryService.OnPageDisplayed(
                 key,
                 displayedIndex,
@@ -220,6 +221,8 @@ namespace MangaViewer
                 form._imagePaths.Count,
                 activeVolIndex,
                 lastCbzFile);
+            if (isFirstRead)
+                form.ScheduleWindowTitleUpdate();
         }
     }
 }
