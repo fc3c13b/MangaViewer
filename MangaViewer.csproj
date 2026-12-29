@@ -11,7 +11,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 
     <!-- バ�Eジョンの唯一の定義�E�Esproj�E�E-->
-          <Version>0.9.118</Version>
+          <Version>0.9.119</Version>
      <AssemblyVersion>$(Version)</AssemblyVersion>
      <FileVersion>$(Version)</FileVersion>
     <!-- SDK ぁEAssemblyInformationalVersion を�E動付与し、Constants.GetAppVersion() で正しく取得可能にする -->
