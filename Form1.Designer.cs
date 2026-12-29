@@ -43,7 +43,7 @@ namespace MangaViewer
                     return;
                 }
 
-                KeyboardInputHandler.HandleKeyDown(e, this);
+                _keyboardInputHandler.HandleKeyDown(e, this);
             };
 
             // リストにフォーカスがある時の文字キー入力によるインクリメンタルサーチジャンプを無効化

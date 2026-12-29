@@ -16,10 +16,10 @@ namespace MangaViewer
     /// .complete は全ページ展開が完了したときにのみ書き込み、
     /// CBZ単位のキャッシュ完全性（all-or-nothing）を維持する。
     /// </summary>
-    internal static class CbzProgressiveCache
+    public static class CbzProgressiveCache
     {
         private static readonly HashSet<string> ImageExtensions =
-            new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp" };
+            new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".webp", ".avif" };
 
         private sealed class Context
         {
@@ -36,7 +36,7 @@ namespace MangaViewer
         /// zip の中央ディレクトリのみ読み、表示順の予測パス一覧を返す。
         /// あわせてオンデマンド展開用のマッピングを登録する。失敗時は空リスト。
         /// </summary>
-        internal static List<string> Begin(string cacheDir, string cbzFile)
+        public static List<string> Begin(string cacheDir, string cbzFile)
         {
             try
             {
@@ -121,7 +121,7 @@ namespace MangaViewer
         /// 各ページ展開後に progress を呼ぶ。キャンセル時は .complete を書かない。
         /// 呼び出し側で cacheDir の展開ロックを保持していること。
         /// </summary>
-        internal static void RunFullExtraction(string cacheDir, string cbzFile,
+        public static void RunFullExtraction(string cacheDir, string cbzFile,
             Action<int, int>? progress, CancellationToken ct)
         {
             try

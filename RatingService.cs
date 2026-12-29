@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -88,14 +88,14 @@ namespace MangaViewer
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(primaryPath)!);
                     File.Copy(legacyPath, primaryPath, overwrite: true);
-                    StartupHandler.WriteStartupLog($"[RATING] Migrated legacy cache from={legacyPath} to={primaryPath}");
+                    LogWriter.WriteStartupLog($"[RATING] Migrated legacy cache from={legacyPath} to={primaryPath}");
                 }
 
-                StartupHandler.WriteStartupLog($"[RATING] LoadReadOnlyCache path={pathToLoad} count={loaded}");
+                LogWriter.WriteStartupLog($"[RATING] LoadReadOnlyCache path={pathToLoad} count={loaded}");
             }
             catch (Exception ex)
             {
-                StartupHandler.WriteErrorLog($"[RATING] LoadReadOnlyCache failed path={AppPaths.RatingsCacheFilePath} error={ex}");
+                LogWriter.WriteErrorLog($"[RATING] LoadReadOnlyCache failed path={AppPaths.RatingsCacheFilePath} error={ex}");
             }
         }
 
@@ -162,15 +162,15 @@ namespace MangaViewer
                 string directory = Path.GetDirectoryName(AppPaths.RatingsCacheFilePath)!;
                 Directory.CreateDirectory(directory);
                 File.WriteAllText(AppPaths.RatingsCacheFilePath, json);
-                StartupHandler.WriteStartupLog($"[RATING] FlushReadOnlyCache path={AppPaths.RatingsCacheFilePath} count={folders.Count}");
+                LogWriter.WriteStartupLog($"[RATING] FlushReadOnlyCache path={AppPaths.RatingsCacheFilePath} count={folders.Count}");
             }
             catch (System.UnauthorizedAccessException ex)
             {
-                StartupHandler.WriteErrorLog($"[RATING] FlushReadOnlyCache access denied path={AppPaths.RatingsCacheFilePath} error={ex}");
+                LogWriter.WriteErrorLog($"[RATING] FlushReadOnlyCache access denied path={AppPaths.RatingsCacheFilePath} error={ex}");
             }
             catch (Exception ex)
             {
-                StartupHandler.WriteErrorLog($"[RATING] FlushReadOnlyCache failed path={AppPaths.RatingsCacheFilePath} error={ex}");
+                LogWriter.WriteErrorLog($"[RATING] FlushReadOnlyCache failed path={AppPaths.RatingsCacheFilePath} error={ex}");
             }
         }
 
@@ -202,7 +202,7 @@ namespace MangaViewer
                     }
                     catch (Exception ex)
                     {
-                        StartupHandler.WriteErrorLog($"[RATING] PersistRatingToDisk failed folder={trimmed} error={ex}");
+                        LogWriter.WriteErrorLog($"[RATING] PersistRatingToDisk failed folder={trimmed} error={ex}");
                     }
                 }
             });
@@ -217,7 +217,7 @@ namespace MangaViewer
             SyncRatingToActiveCjCache(trimmed, rating);
             SyncRatingToCommonCache(trimmed, folderName, rating);
 
-            StartupHandler.WriteStartupLog($"[RATING] SaveRating folder={trimmed} rating={rating} localJson={localJsonPath} isReadOnly={isReadOnly} cacheKey={cacheKey}");
+            LogWriter.WriteStartupLog($"[RATING] SaveRating folder={trimmed} rating={rating} localJson={localJsonPath} isReadOnly={isReadOnly} cacheKey={cacheKey}");
 
             // ローカルJSONを1回だけ読み、imageCount を取得する。
             var (imageCount, _) = ReadFolderJson(localJsonPath);
@@ -231,7 +231,7 @@ namespace MangaViewer
                 if (imageCount > 0)
                     meta.ImageCount = imageCount;
 
-                StartupHandler.WriteStartupLog($"[RATING] SaveRating stored-only-in-cache folder={trimmed} rating={rating}");
+                LogWriter.WriteStartupLog($"[RATING] SaveRating stored-only-in-cache folder={trimmed} rating={rating}");
                 return;
             }
 
@@ -243,16 +243,16 @@ namespace MangaViewer
                     obj["imageCount"] = imageCount;
 
                 File.WriteAllText(localJsonPath, JsonSerializer.Serialize(obj, new JsonSerializerOptions { WriteIndented = true }));
-                StartupHandler.WriteStartupLog($"[RATING] SaveRating wrote-local-json folder={trimmed} path={localJsonPath} rating={rating}");
+                LogWriter.WriteStartupLog($"[RATING] SaveRating wrote-local-json folder={trimmed} path={localJsonPath} rating={rating}");
                 return;
             }
             catch (IOException ex)
             {
-                StartupHandler.WriteErrorLog($"[RATING] SaveRating local-json IO error folder={trimmed} path={localJsonPath} error={ex}");
+                LogWriter.WriteErrorLog($"[RATING] SaveRating local-json IO error folder={trimmed} path={localJsonPath} error={ex}");
             }
             catch (UnauthorizedAccessException ex)
             {
-                StartupHandler.WriteErrorLog($"[RATING] SaveRating local-json access denied folder={trimmed} path={localJsonPath} error={ex}");
+                LogWriter.WriteErrorLog($"[RATING] SaveRating local-json access denied folder={trimmed} path={localJsonPath} error={ex}");
             }
 
             // 2. ローカル保存失敗（READ ONLY と見なす）→ メモリキャッシュを更新
@@ -262,7 +262,7 @@ namespace MangaViewer
             if (imageCount > 0)
                 cachedMeta.ImageCount = imageCount;
 
-            StartupHandler.WriteStartupLog($"[RATING] SaveRating fallback-to-cache folder={trimmed} rating={rating}");
+            LogWriter.WriteStartupLog($"[RATING] SaveRating fallback-to-cache folder={trimmed} rating={rating}");
         }
 
         /// <summary>
@@ -286,11 +286,11 @@ namespace MangaViewer
                 entry.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
                 CjService.SaveCommonCache(commonCache);
-                StartupHandler.WriteStartupLog($"[RATING] Synced common cache folder={folderPath} title={folderName} rating={rating}");
+                LogWriter.WriteStartupLog($"[RATING] Synced common cache folder={folderPath} title={folderName} rating={rating}");
             }
             catch (Exception ex)
             {
-                StartupHandler.WriteErrorLog($"[RATING] SyncRatingToCommonCache failed folder={folderPath} error={ex}");
+                LogWriter.WriteErrorLog($"[RATING] SyncRatingToCommonCache failed folder={folderPath} error={ex}");
             }
         }
 
@@ -333,7 +333,7 @@ namespace MangaViewer
                         {
                             folderNode["rating"] = rating;
                             File.WriteAllText(cjFile, root!.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-                            StartupHandler.WriteStartupLog($"[RATING] Synced CJ cache rating file={Path.GetFileName(cjFile)} folder={folderPath} rating={rating}");
+                            LogWriter.WriteStartupLog($"[RATING] Synced CJ cache rating file={Path.GetFileName(cjFile)} folder={folderPath} rating={rating}");
                         }
                         break;
                     }
@@ -342,7 +342,7 @@ namespace MangaViewer
             }
             catch (Exception ex)
             {
-                StartupHandler.WriteErrorLog($"[RATING] SyncRatingToActiveCjCache failed folder={folderPath} error={ex}");
+                LogWriter.WriteErrorLog($"[RATING] SyncRatingToActiveCjCache failed folder={folderPath} error={ex}");
             }
         }
 
@@ -365,7 +365,7 @@ namespace MangaViewer
 
             bool readOnly = IsFolderReadOnly(trimmed);
             int cachedRatingForLog = isInCache && cacheMeta != null ? cacheMeta.Rating : -999;
-            StartupHandler.WriteStartupLog($"[RATING] ReadRating folder={trimmed} readOnly={readOnly} inCache={isInCache} cachedRating={cachedRatingForLog} localPath={localJsonPath}");
+            LogWriter.WriteStartupLog($"[RATING] ReadRating folder={trimmed} readOnly={readOnly} inCache={isInCache} cachedRating={cachedRatingForLog} localPath={localJsonPath}");
 
             if (readOnly)
             {

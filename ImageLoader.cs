@@ -15,7 +15,7 @@ namespace MangaViewer
 
         private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
         {
-            ".jpg", ".jpeg", ".png", ".webp"
+            ".jpg", ".jpeg", ".png", ".webp", ".avif"
         };
 
         /// <summary>
@@ -59,7 +59,7 @@ namespace MangaViewer
                 return new List<string>();
             }
 
-            StartupHandler.WriteStartupLog($"[CBZ] Loading CBZ images for: {folderPath}");
+            LogWriter.WriteStartupLog($"[CBZ] Loading CBZ images for: {folderPath}");
 
             // Scan for .cbz/.zip files in the folder.
             string[] cbzFiles;
@@ -138,7 +138,7 @@ namespace MangaViewer
 
             // 先頭巻（現在の巻）の画像のみを即座に返し、次巻は非同期プリロードに委ねる
             var result = new List<string>(form._cbzManager.CurrentImagePaths ?? Enumerable.Empty<string>());
-            StartupHandler.WriteStartupLog($"[CBZ] Current volume loaded: {result.Count} images (total {form._cbzManager.CbxFiles.Count} volumes)");
+            LogWriter.WriteStartupLog($"[CBZ] Current volume loaded: {result.Count} images (total {form._cbzManager.CbxFiles.Count} volumes)");
             Log($"[CBZ] Done: volume={form._cbzManager.ActiveCbxIndex}, images={result.Count}");
             return result;
         }

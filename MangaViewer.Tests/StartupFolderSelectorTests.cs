@@ -16,7 +16,7 @@ public class StartupFolderSelectorTests
             ["unrated-first"] = new() { Rating = -1 }
         }};
 
-        Assert.That(StartupFolderSelector.FindFirstUnrated(
+        Assert.That(Form1.FindFirstUnrated(
             new[] { "rated", "unrated-first", "unrated-second" }, cj), Is.EqualTo(1));
     }
 
@@ -29,7 +29,7 @@ public class StartupFolderSelectorTests
             ["hidden-unrated"] = new() { Rating = -1 }
         }};
 
-        Assert.That(StartupFolderSelector.FindFirstUnrated(new[] { "rated" }, cj), Is.Zero);
-        Assert.That(StartupFolderSelector.FindFirstUnrated(new[] { "rated" }, null), Is.Zero);
+        Assert.That(Form1.FindFirstUnrated(new[] { "rated" }, cj), Is.Zero);
+        Assert.That(Form1.FindFirstUnrated(new[] { "rated" }, null), Is.Zero);
     }
 }

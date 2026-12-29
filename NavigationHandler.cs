@@ -7,7 +7,7 @@ namespace MangaViewer
     /// ページ送り・フォルダ移動などの「ナビゲーション計算」を一元管理。
     /// Form1 から状態を受け取り、次のインデックスや動作指示を返す。
     /// </summary>
-    public static class NavigationHandler
+    public class NavigationHandler
     {
         // ====== 画像ページ送り（NavigateForward / NavigateBackward）======
 
@@ -15,7 +15,7 @@ namespace MangaViewer
         /// Forward: Nページ分移動した結果の (newIndex, needWrapToMax) を計算。
         /// CBZ切替ロジックは Form1 で行い、ここでは数値計算のみ行う。
         /// </summary>
-        public static int ComputeForwardIndex(int currentIndex, int pageCount, int imageCount, int displayCount)
+        public int ComputeForwardIndex(int currentIndex, int pageCount, int imageCount, int displayCount)
         {
             if (imageCount == 0 || pageCount <= 0) return currentIndex;
 
@@ -31,7 +31,7 @@ namespace MangaViewer
         /// <summary>
         /// Backward: Nページ分戻った結果の newIndex を計算。
         /// </summary>
-        public static int ComputeBackwardIndex(int currentIndex, int pageCount, int imageCount, int displayCount)
+        public int ComputeBackwardIndex(int currentIndex, int pageCount, int imageCount, int displayCount)
         {
             if (imageCount == 0 || pageCount <= 0) return currentIndex;
 
@@ -45,7 +45,7 @@ namespace MangaViewer
         /// <summary>
         /// CBZ末尾判定用：現在のインデックスが「最後のページブロック」を超えているか。
         /// </summary>
-        public static bool IsPastEnd(int currentIndex, int imageCount, int displayCount)
+        public bool IsPastEnd(int currentIndex, int imageCount, int displayCount)
         {
             if (imageCount == 0) return true;
             int maxIndex = ComputeMaxPageIndex(imageCount, displayCount);
@@ -55,7 +55,7 @@ namespace MangaViewer
         /// <summary>
         /// CBZ先頭判定用：現在のインデックスが先頭を超えているか。
         /// </summary>
-        public static bool IsBeforeStart(int currentIndex)
+        public bool IsBeforeStart(int currentIndex)
         {
             return currentIndex < 0;
         }
@@ -65,7 +65,7 @@ namespace MangaViewer
         /// - moveToNext=true: 次のCBZへ進む場合（先頭にリセット）
         /// - moveToNext=false: 前のCBZへ戻る場合（末尾ブロックに合わせる）
         /// </summary>
-        public static int ComputeIndexAfterCbxSwitch(bool moveToNext, int imageCount, int displayCount)
+        public int ComputeIndexAfterCbxSwitch(bool moveToNext, int imageCount, int displayCount)
         {
             if (moveToNext)
                 return 0;
@@ -79,7 +79,7 @@ namespace MangaViewer
         /// <summary>
         /// フォルダインデックスを delta 分移動した結果の newIndex を計算。
         /// </summary>
-        public static int ComputeNewFolderIndex(int currentIndex, int delta, int folderCount)
+        public int ComputeNewFolderIndex(int currentIndex, int delta, int folderCount)
         {
             if (folderCount == 0) return -1;
 
@@ -94,7 +94,7 @@ namespace MangaViewer
         /// <summary>
         /// 表示可能な最大ページインデックス（最後のブロックの開始位置）。
         /// </summary>
-        public static int ComputeMaxPageIndex(int imageCount, int displayCount)
+        public int ComputeMaxPageIndex(int imageCount, int displayCount)
         {
             if (imageCount == 0 || displayCount <= 0) return 0;
 
@@ -110,7 +110,7 @@ namespace MangaViewer
         /// <summary>
         /// DisplayCount を変更する際に、現在の currentIndex が有効な範囲内にあるか確認。
         /// </summary>
-        public static bool IsCurrentIndexValid(int currentIndex, int imageCount, int newDisplayCount)
+        public bool IsCurrentIndexValid(int currentIndex, int imageCount, int newDisplayCount)
         {
             if (imageCount == 0) return false;
             int max = ComputeMaxPageIndex(imageCount, newDisplayCount);
@@ -120,7 +120,7 @@ namespace MangaViewer
         /// <summary>
         /// 無効な currentIndex を新しい DisplayCount に合わせて修正。
         /// </summary>
-        public static int ClampIndexForDisplayCount(int currentIndex, int imageCount, int displayCount)
+        public int ClampIndexForDisplayCount(int currentIndex, int imageCount, int displayCount)
         {
             if (imageCount == 0) return 0;
             int max = ComputeMaxPageIndex(imageCount, displayCount);
@@ -134,7 +134,7 @@ namespace MangaViewer
         /// <summary>
         /// CJ の FolderEntry から、評価値と DisplayCount でフィルタリングする条件判定。
         /// </summary>
-        public static bool ShouldIncludeFolder(
+        public bool ShouldIncludeFolder(
             int rating,
             int displayCount,
             int minEvaluation,
@@ -158,7 +158,7 @@ namespace MangaViewer
         /// <summary>
         /// フォルダリストのソートキーを生成（評価値優先、次に DisplayCount）。
         /// </summary>
-        public static (int rating, int displayCount) MakeSortKey(int rating, int displayCount)
+        public (int rating, int displayCount) MakeSortKey(int rating, int displayCount)
         {
             return (rating, displayCount);
         }
@@ -168,7 +168,7 @@ namespace MangaViewer
         /// <summary>
         /// CBZ 間移動が有効か（2個以上存在する場合のみ）。
         /// </summary>
-        public static bool CanNavigateCbx(int cbzFileCount)
+        public bool CanNavigateCbx(int cbzFileCount)
         {
             return cbzFileCount >= 2;
         }

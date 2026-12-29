@@ -12,11 +12,20 @@ namespace MangaViewer
     /// Form1 から分離した「ナビゲーション＋表示＋設定変更」のビジネスロジック。
     /// UI直結は最小限（Form1 の public メンバ経由）に留める。
     /// </summary>
-    public static class FormNavigator
+    public class FormNavigator
     {
+        private readonly SettingsManager _settingsManager;
+        private readonly NavigationHandler _navigationHandler;
+
+        public FormNavigator(SettingsManager settingsManager, NavigationHandler navigationHandler)
+        {
+            _settingsManager = settingsManager;
+            _navigationHandler = navigationHandler;
+        }
+
         // ===== DBList 再構築 =====
 
-        public static void BuildRankFiltered(Form1 form)
+        public void BuildRankFiltered(Form1 form)
         {
             if (!form.IsRankDisplayMode || form._activeCjData == null) return;
 
@@ -68,7 +77,7 @@ namespace MangaViewer
 
         // ===== RootFolder / ChangeRootFolder =====
 
-        public static void ChangeRootFolder(Form1 form, string rootPath)
+        public void ChangeRootFolder(Form1 form, string rootPath)
         {
             if (form.InvokeRequired)
             {
@@ -77,7 +86,7 @@ namespace MangaViewer
             }
 
             form._settings.LastRootFolder = rootPath;
-            SettingsManager.Save(form._settings);
+            _settingsManager.Save(form._settings);
             form.LoadCjForParent(rootPath);
             form._displayManager.UpdateSettings(form._settings);
             form.ScheduleWindowTitleUpdate();
@@ -112,7 +121,7 @@ namespace MangaViewer
 
         // ===== SettingsDialog / filter change handling =====
 
-        public static void ApplySettingsChanges(Form1 form)
+        public void ApplySettingsChanges(Form1 form)
         {
             int prevDisplayCount = form._settings.DisplayCount;
             int prevMinEvaluation = form._settings.MinEvaluation;
@@ -123,7 +132,7 @@ namespace MangaViewer
             {
                 if (dialog.ShowDialog(form) == DialogResult.OK)
                 {
-                    (form._settings, _) = SettingsManager.LoadWithValidation();
+                    (form._settings, _) = _settingsManager.LoadWithValidation();
                     form._displayManager.UpdateSettings(form._settings);
 
                     bool displayCountChanged = form._settings.DisplayCount != prevDisplayCount;
@@ -169,7 +178,7 @@ namespace MangaViewer
             }
         }
 
-        public static void ShowSettingsDialog(Form1 form)
+        public void ShowSettingsDialog(Form1 form)
         {
             ApplySettingsChanges(form);
             form.UpdateInfoLabelBase($"[設定] 反映済み: {Path.GetFileName(form._currentFolder)}", "settings:applied");
@@ -177,7 +186,7 @@ namespace MangaViewer
 
         // ===== Display / InfoText helpers =====
 
-        public static void DisplayImages(Form1 form, int startIndex)
+        public void DisplayImages(Form1 form, int startIndex)
         {
             form._displayManager.ImagePaths = form._imagePaths;
             form._displayManager.DisplayImages(startIndex);
@@ -202,7 +211,7 @@ namespace MangaViewer
             form.RememberCurrentPlaybackPosition();
         }
 
-        public static string BuildInfoText(Form1 form, int startIndex)
+        public string BuildInfoText(Form1 form, int startIndex)
         {
             string folderDisplay = GetFolderDisplay(form);
             string infoText = form._displayManager.GetInfoText(
@@ -215,7 +224,7 @@ namespace MangaViewer
             return "";
         }
 
-        private static string GetFolderDisplay(Form1 form)
+        private string GetFolderDisplay(Form1 form)
         {
             string folderName = Path.GetFileName(form._currentFolder);
             string cbzInfo = "";
@@ -234,11 +243,11 @@ namespace MangaViewer
 
         // ===== Navigation helpers (Ctrl/Alt arrows, etc.) =====
 
-        public static async void NavigateForward(Form1 form, int pageCount)
+        public async void NavigateForward(Form1 form, int pageCount)
         {
             if (pageCount <= 0) return;
 
-            int maxIndex = NavigationHandler.ComputeMaxPageIndex(
+            int maxIndex = _navigationHandler.ComputeMaxPageIndex(
                 form._imagePaths.Count, form._displayManager.DisplayCount);
 
             bool atEnd = form._imagePaths.Count == 0 || form._currentIndex >= maxIndex;
@@ -254,13 +263,13 @@ namespace MangaViewer
             if (atEnd)
                 return;
 
-            form._currentIndex = NavigationHandler.ComputeForwardIndex(
+            form._currentIndex = _navigationHandler.ComputeForwardIndex(
                 form._currentIndex, pageCount, form._imagePaths.Count, form._displayManager.DisplayCount);
 
             DisplayImages(form, form._currentIndex);
         }
 
-        public static async void NavigateBackward(Form1 form, int pageCount)
+        public async void NavigateBackward(Form1 form, int pageCount)
         {
             if (pageCount <= 0) return;
 
@@ -277,7 +286,7 @@ namespace MangaViewer
             if (atStart)
                 return;
 
-            form._currentIndex = NavigationHandler.ComputeBackwardIndex(
+            form._currentIndex = _navigationHandler.ComputeBackwardIndex(
                 form._currentIndex, pageCount, form._imagePaths.Count, form._displayManager.DisplayCount);
 
             DisplayImages(form, form._currentIndex);
@@ -290,7 +299,7 @@ namespace MangaViewer
         /// - 世代トークンで最新要求のみUI反映し、古い結果は破棄する。
         /// - 失敗・隣接巻なしの場合は現在の端で表示を維持する。
         /// </summary>
-        private static async Task CrossVolumeAsync(Form1 form, bool forward)
+        private async Task CrossVolumeAsync(Form1 form, bool forward)
         {
             var mgr = form._cbzManager;
             if (mgr == null) return;
@@ -311,7 +320,7 @@ namespace MangaViewer
                 }
                 catch (Exception ex)
                 {
-                    StartupHandler.WriteErrorLog($"[FormNavigator] CrossVolume failed forward={forward}: {ex}");
+                    LogWriter.WriteErrorLog($"[FormNavigator] CrossVolume failed forward={forward}: {ex}");
                     return; // 失敗時は現ページ維持
                 }
 
@@ -321,13 +330,13 @@ namespace MangaViewer
                     form._imagePaths = paths;
                     form._currentIndex = forward
                         ? 0
-                        : NavigationHandler.ComputeMaxPageIndex(paths.Count, form._displayManager.DisplayCount);
+                        : _navigationHandler.ComputeMaxPageIndex(paths.Count, form._displayManager.DisplayCount);
                 }
                 else
                 {
                     // 隣接巻がない場合は現在の端に留まる。
                     form._currentIndex = forward
-                        ? NavigationHandler.ComputeMaxPageIndex(form._imagePaths.Count, form._displayManager.DisplayCount)
+                        ? _navigationHandler.ComputeMaxPageIndex(form._imagePaths.Count, form._displayManager.DisplayCount)
                         : 0;
                     // 前方遷移で次巻がなかった場合 → 読了判定
                     if (forward && !string.IsNullOrEmpty(form._currentFolder) && form._activeCjData != null)
@@ -336,12 +345,12 @@ namespace MangaViewer
                         {
                             entry.IsReadComplete = true;
                             form.ScheduleWindowTitleUpdate();
-                            StartupHandler.WriteStartupLog($"[READ-COMPLETE] marked {form._currentFolder}");
+                            LogWriter.WriteStartupLog($"[READ-COMPLETE] marked {form._currentFolder}");
                         }
                     }
                 }
 
-                StartupHandler.WriteStartupLog($"[NAV-CROSS] applied forward={forward} advanced={advanced} index={form._currentIndex}");
+                LogWriter.WriteStartupLog($"[NAV-CROSS] applied forward={forward} advanced={advanced} index={form._currentIndex}");
                 DisplayImages(form, form._currentIndex);
             }
             finally
@@ -350,7 +359,7 @@ namespace MangaViewer
             }
         }
 
-          public static async Task NavigateToNextUnrated(Form1 form)
+          public async Task NavigateToNextUnrated(Form1 form)
         {
             if (form._folderList.Count == 0)
                 return;
@@ -371,7 +380,7 @@ namespace MangaViewer
                     }
                     catch (Exception ex)
                     {
-                        StartupHandler.WriteErrorLog($"[FormNavigator] NavigateToNextUnrated failed: {ex}");
+                        LogWriter.WriteErrorLog($"[FormNavigator] NavigateToNextUnrated failed: {ex}");
                         return;
                     }
 
@@ -387,13 +396,13 @@ namespace MangaViewer
         /// 指定フォルダの評価値を現在のDBList表示へ即時反映する。
         /// UI更新処理は RatingDisplayService に委譲する。
         /// </summary>
-        public static void RefreshFolderRatingDisplay(Form1 form, string folderPath)
+        public void RefreshFolderRatingDisplay(Form1 form, string folderPath)
         {
             RatingDisplayService.RefreshFolderRatingDisplay(form, folderPath);
         }
 
         // ====================== 追加: フォルダインクリメント移動 ======================
-        public static async Task NavigateFolderBy(Form1 form, int delta)
+        public async Task NavigateFolderBy(Form1 form, int delta)
         {
             if (form._folderList.Count == 0) return;
             int newIndex = form._currentFolderIndex + delta;
@@ -407,7 +416,7 @@ namespace MangaViewer
             }
             catch (Exception ex)
             {
-                StartupHandler.WriteErrorLog($"[FormNavigator] NavigateFolderBy failed: {ex}");
+                LogWriter.WriteErrorLog($"[FormNavigator] NavigateFolderBy failed: {ex}");
                 return;
             }
             DisplayImagesCore(form, form._currentIndex);
@@ -415,13 +424,13 @@ namespace MangaViewer
             form.listBoxFolders.SetSelected(newIndex, true);
         }
         // ====================== ここまで ======================
-        public static void SetDisplayCount(Form1 form, int count)
+        public void SetDisplayCount(Form1 form, int count)
         {
             if (count <= 0) return;
 
             int prevDisplayCount = form._settings.DisplayCount;
             form._settings.DisplayCount = count;
-            SettingsManager.Save(form._settings);
+            _settingsManager.Save(form._settings);
 
             form._displayManager.UpdateSettings(form._settings);
 
@@ -436,12 +445,12 @@ namespace MangaViewer
             form.Focus();
         }
 
-        public static async void NavigateCbzNext(Form1 form)
+        public async void NavigateCbzNext(Form1 form)
         {
-            if (form._cbzManager == null || !NavigationHandler.CanNavigateCbx(form._cbzManager.CbxFiles.Count)) return;
+            if (form._cbzManager == null || !_navigationHandler.CanNavigateCbx(form._cbzManager.CbxFiles.Count)) return;
 
             int beforeIndex = form._cbzManager.ActiveCbxIndex;
-            StartupHandler.WriteStartupLog($"[NAV] action=NavigateCbzNext before={beforeIndex} count={form._cbzManager.CbxFiles.Count}");
+            LogWriter.WriteStartupLog($"[NAV] action=NavigateCbzNext before={beforeIndex} count={form._cbzManager.CbxFiles.Count}");
 
             // ZipFile.OpenRead 等がバックグラウンドで数十秒かかる間も旧ページが表示され続けないよう
             // await 前に即座に画面をクリアして視覚フィードバックを与える。
@@ -458,22 +467,22 @@ namespace MangaViewer
             }
             catch (Exception ex)
             {
-                StartupHandler.WriteErrorLog($"[FormNavigator] NavigateCbzNext failed: {ex}");
+                LogWriter.WriteErrorLog($"[FormNavigator] NavigateCbzNext failed: {ex}");
                 DisplayImages(form, form._currentIndex);
                 return;
             }
 
-            StartupHandler.WriteStartupLog($"[NAV] after=NavigateCbzNext activeIndex={form._cbzManager.ActiveCbxIndex} file={Path.GetFileName(form._cbzManager.CbxFiles[form._cbzManager.ActiveCbxIndex])} imageCount={form._imagePaths.Count}");
+            LogWriter.WriteStartupLog($"[NAV] after=NavigateCbzNext activeIndex={form._cbzManager.ActiveCbxIndex} file={Path.GetFileName(form._cbzManager.CbxFiles[form._cbzManager.ActiveCbxIndex])} imageCount={form._imagePaths.Count}");
             DisplayImages(form, 0);
             form.ScheduleWindowTitleUpdate();
         }
 
-        public static async void NavigateCbzPrev(Form1 form)
+        public async void NavigateCbzPrev(Form1 form)
         {
-            if (form._cbzManager == null || !NavigationHandler.CanNavigateCbx(form._cbzManager.CbxFiles.Count)) return;
+            if (form._cbzManager == null || !_navigationHandler.CanNavigateCbx(form._cbzManager.CbxFiles.Count)) return;
 
             int beforeIndex = form._cbzManager.ActiveCbxIndex;
-            StartupHandler.WriteStartupLog($"[NAV] action=NavigateCbzPrev before={beforeIndex} count={form._cbzManager.CbxFiles.Count}");
+            LogWriter.WriteStartupLog($"[NAV] action=NavigateCbzPrev before={beforeIndex} count={form._cbzManager.CbxFiles.Count}");
 
             // ZipFile.OpenRead 等がバックグラウンドで数十秒かかる間も旧ページが表示され続けないよう
             // await 前に即座に画面をクリアして視覚フィードバックを与える。
@@ -490,41 +499,41 @@ namespace MangaViewer
             }
             catch (Exception ex)
             {
-                StartupHandler.WriteErrorLog($"[FormNavigator] NavigateCbzPrev failed: {ex}");
+                LogWriter.WriteErrorLog($"[FormNavigator] NavigateCbzPrev failed: {ex}");
                 DisplayImages(form, form._currentIndex);
                 return;
             }
 
-            StartupHandler.WriteStartupLog($"[NAV] after=NavigateCbzPrev activeIndex={form._cbzManager.ActiveCbxIndex} file={Path.GetFileName(form._cbzManager.CbxFiles[form._cbzManager.ActiveCbxIndex])} imageCount={form._imagePaths.Count}");
+            LogWriter.WriteStartupLog($"[NAV] after=NavigateCbzPrev activeIndex={form._cbzManager.ActiveCbxIndex} file={Path.GetFileName(form._cbzManager.CbxFiles[form._cbzManager.ActiveCbxIndex])} imageCount={form._imagePaths.Count}");
             DisplayImages(form, 0);
             form.ScheduleWindowTitleUpdate();
         }
 
-        public static void StartSlideshow(Form1 form)
+        public void StartSlideshow(Form1 form)
         {
             UiBehaviorService.StartSlideshow(form);
         }
 
-        public static void StopSlideshow(Form1 form)
+        public void StopSlideshow(Form1 form)
         {
             UiBehaviorService.StopSlideshow(form);
         }
 
-        public static void CopyCurrentNameToClipboard(Form1 form)
+        public void CopyCurrentNameToClipboard(Form1 form)
         {
             UiBehaviorService.CopyCurrentNameToClipboard(form);
         }
 
         // ===== FullScreen info-text refresh =====
 
-        public static void RefreshFullScreenInfo(Form1 form)
+        public void RefreshFullScreenInfo(Form1 form)
         {
             UiBehaviorService.RefreshFullScreenInfo(form);
         }
 
         // ===== Internal helper (no public caller) =====
 
-        private static void DisplayImagesCore(Form1 form, int index)
+        private void DisplayImagesCore(Form1 form, int index)
         {
             UiBehaviorService.DisplayImagesCore(form, index);
         }
@@ -534,7 +543,7 @@ namespace MangaViewer
         /// バックグラウンド処理（ZipFile.OpenRead 等）が完了するまでの間、
         /// 旧ページを表示し続けないよう空の画像リストで画面をクリアする。
         /// </summary>
-        private static void ClearDisplayForVolumeTransition(Form1 form)
+        private void ClearDisplayForVolumeTransition(Form1 form)
         {
             form._displayManager.ImagePaths = new System.Collections.Generic.List<string>();
             form._displayManager.DisplayImages(0);

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 
 namespace MangaViewer
@@ -10,7 +10,7 @@ namespace MangaViewer
             string area = cacheDir.StartsWith(cacheRootArea2, StringComparison.OrdinalIgnoreCase)
                 ? "area2"
                 : "area1";
-            StartupHandler.WriteStartupLog($"[CACHE-CREATE] trigger={trigger} area={area} cbz={Path.GetFileName(cbzFile)} dir={cacheDir}");
+            LogWriter.WriteStartupLog($"[CACHE-CREATE] trigger={trigger} area={area} cbz={Path.GetFileName(cbzFile)} dir={cacheDir}");
         }
 
         internal static void NotifyCacheStatus(Action<string, string>? callback, string cbzPath, string message)

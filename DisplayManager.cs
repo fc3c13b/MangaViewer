@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -161,7 +161,7 @@ namespace MangaViewer
                     }
                     catch (Exception ex)
                     {
-                        StartupHandler.WriteStartupLog($"[DisplayManager] assign image failed index={index} error={ex.GetType().Name}");
+                        LogWriter.WriteStartupLog($"[DisplayManager] assign image failed index={index} error={ex.GetType().Name}");
                     }
                 }));
             }
@@ -202,7 +202,7 @@ namespace MangaViewer
                 }
                 catch (Exception ex)
                 {
-                    StartupHandler.WriteStartupLog($"[DisplayManager] render load failed imagePath={imagePath} error={ex.GetType().Name}");
+                    LogWriter.WriteStartupLog($"[DisplayManager] render load failed imagePath={imagePath} error={ex.GetType().Name}");
                     loadedImage = null;
                 }
 
@@ -347,7 +347,7 @@ namespace MangaViewer
                 startIndex = 0;
             if (startIndex >= imagePaths.Count)
                 startIndex = Math.Max(0, imagePaths.Count - 1);
-            StartupHandler.WriteStartupLog(string.Format("[DisplayManager] DisplayImages(startIndex={0}, DisplayCount={1}, ImagePaths.Count={2})",
+            LogWriter.WriteStartupLog(string.Format("[DisplayManager] DisplayImages(startIndex={0}, DisplayCount={1}, ImagePaths.Count={2})",
                 startIndex, DisplayCount, imagePaths.Count));
 
             CurrentIndex = startIndex;
@@ -372,7 +372,7 @@ namespace MangaViewer
                 displayed.Add(imagePaths[startIndex + i]);
             _imageService.SetProtectedPaths(displayed);
 
-            StartupHandler.WriteStartupLog($"[DisplayManager] pictureBoxes.Length={pictureBoxes?.Length ?? 0}, count={count}");
+            LogWriter.WriteStartupLog($"[DisplayManager] pictureBoxes.Length={pictureBoxes?.Length ?? 0}, count={count}");
 
             CancelRender();
             var renderCts = new System.Threading.CancellationTokenSource();
@@ -385,7 +385,7 @@ namespace MangaViewer
                 return;
             }
 
-            StartupHandler.WriteStartupLog($"[DisplayManager] render generation={generation} cols={(count == 8 ? 4 : (count == 1 ? 1 : 2))}");
+            LogWriter.WriteStartupLog($"[DisplayManager] render generation={generation} cols={(count == 8 ? 4 : (count == 1 ? 1 : 2))}");
             _ = System.Threading.Tasks.Task.Run(() => RenderImagesAsync(generation, startIndex, renderCts.Token), renderCts.Token);
 
             // 先読みは描画トークンと独立して起動する（ページ送りではキャンセルしない）。
@@ -437,7 +437,7 @@ namespace MangaViewer
             int imageTotalWidth = (int)Math.Round(clientWidth * (ratioPercent / 100.0));
             int listWidth = Math.Max(0, clientWidth - imageTotalWidth);
 
-            StartupHandler.WriteStartupLog($"[Layout] mode={(fullScreenMode ? "full" : "normal")} count={count} ratio={ratioPercent}% imageWidth={imageTotalWidth} listWidth={listWidth} clientWidth={clientWidth}");
+            LogWriter.WriteStartupLog($"[Layout] mode={(fullScreenMode ? "full" : "normal")} count={count} ratio={ratioPercent}% imageWidth={imageTotalWidth} listWidth={listWidth} clientWidth={clientWidth}");
             return (imageTotalWidth, listWidth);
         }
 

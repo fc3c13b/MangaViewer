@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -100,7 +100,7 @@ namespace MangaViewer
                 }
                 catch (Exception ex)
                 {
-                    StartupHandler.WriteStartupLog($"[PROF] CbzManager.PreloadForNavigationContext failed error={ex.GetType().Name}");
+                    LogWriter.WriteStartupLog($"[PROF] CbzManager.PreloadForNavigationContext failed error={ex.GetType().Name}");
                 }
             });
         }
@@ -147,7 +147,7 @@ namespace MangaViewer
                 }
                 catch (Exception ex)
                 {
-                    StartupHandler.WriteStartupLog($"[PROF] CbzManager.StartFolderPreloadIfPending failed folder={folderPath} error={ex.GetType().Name}");
+                    LogWriter.WriteStartupLog($"[PROF] CbzManager.StartFolderPreloadIfPending failed folder={folderPath} error={ex.GetType().Name}");
                 }
             });
         }
@@ -185,7 +185,7 @@ namespace MangaViewer
                 if (_pendingPreloads.ContainsKey(cacheDir))
                     continue;
 
-                StartupHandler.WriteStartupLog($"[CBZ] schedule-preload activeIndex={activeIndex} targetIndex={targetIndex} file={Path.GetFileName(nextCbz)}");
+                LogWriter.WriteStartupLog($"[CBZ] schedule-preload activeIndex={activeIndex} targetIndex={targetIndex} file={Path.GetFileName(nextCbz)}");
                 RequestPreload(manager, nextCbz, PreloadPriority.NextVolume);
             }
         }
@@ -238,26 +238,26 @@ namespace MangaViewer
                     // キャンセル済みなら展開せずスキップ
                     if (ct.IsCancellationRequested)
                     {
-                        StartupHandler.WriteStartupLog($"[PROF] CbzManager.Preload cbz={Path.GetFileName(cbzPath)} pri={priority} source=cancelled(pre-start) total={sw.ElapsedMilliseconds}ms");
+                        LogWriter.WriteStartupLog($"[PROF] CbzManager.Preload cbz={Path.GetFileName(cbzPath)} pri={priority} source=cancelled(pre-start) total={sw.ElapsedMilliseconds}ms");
                         return;
                     }
 
                     if (manager.TryAcquireCache(cbzPath, $"preload-{priority}", ct, currentCacheDir))
                     {
-                        StartupHandler.WriteStartupLog($"[PROF] CbzManager.Preload cbz={Path.GetFileName(cbzPath)} pri={priority} source=extracted total={sw.ElapsedMilliseconds}ms");
+                        LogWriter.WriteStartupLog($"[PROF] CbzManager.Preload cbz={Path.GetFileName(cbzPath)} pri={priority} source=extracted total={sw.ElapsedMilliseconds}ms");
                     }
                     else
                     {
-                        StartupHandler.WriteStartupLog($"[PROF] CbzManager.Preload cbz={Path.GetFileName(cbzPath)} pri={priority} source=disk-cache total={sw.ElapsedMilliseconds}ms");
+                        LogWriter.WriteStartupLog($"[PROF] CbzManager.Preload cbz={Path.GetFileName(cbzPath)} pri={priority} source=disk-cache total={sw.ElapsedMilliseconds}ms");
                     }
                 }
                 catch (OperationCanceledException)
                 {
-                    StartupHandler.WriteStartupLog($"[PROF] CbzManager.Preload cbz={Path.GetFileName(cbzPath)} pri={priority} source=cancelled total={sw.ElapsedMilliseconds}ms");
+                    LogWriter.WriteStartupLog($"[PROF] CbzManager.Preload cbz={Path.GetFileName(cbzPath)} pri={priority} source=cancelled total={sw.ElapsedMilliseconds}ms");
                 }
                 catch (Exception ex)
                 {
-                    StartupHandler.WriteStartupLog($"[PROF] CbzManager.Preload cbz={Path.GetFileName(cbzPath)} pri={priority} failed error={ex.GetType().Name}");
+                    LogWriter.WriteStartupLog($"[PROF] CbzManager.Preload cbz={Path.GetFileName(cbzPath)} pri={priority} failed error={ex.GetType().Name}");
                 }
                 finally
                 {
@@ -383,26 +383,26 @@ namespace MangaViewer
 
                     if (version != Volatile.Read(ref _backgroundListVersion))
                     {
-                        StartupHandler.WriteStartupLog("[BG-PRELOAD] cancelled before start");
+                        LogWriter.WriteStartupLog("[BG-PRELOAD] cancelled before start");
                         return;
                     }
 
                     int remaining = Math.Min(folderList.Count - currentIndex - 1, maxFolderScan);
-                    StartupHandler.WriteStartupLog($"[BG-PRELOAD] start: below={remaining} limit={maxFolderScan} currentIndex={currentIndex}");
+                    LogWriter.WriteStartupLog($"[BG-PRELOAD] start: below={remaining} limit={maxFolderScan} currentIndex={currentIndex}");
 
                     int scanned = 0;
                     for (int i = currentIndex + 1; i < folderList.Count; i++)
                     {
                         if (version != Volatile.Read(ref _backgroundListVersion))
                         {
-                            StartupHandler.WriteStartupLog($"[BG-PRELOAD] cancelled at folderIndex={i}");
+                            LogWriter.WriteStartupLog($"[BG-PRELOAD] cancelled at folderIndex={i}");
                             return;
                         }
 
                         // Option B: スキャン件数の上限（I/O 量の上限保証）
                         if (scanned >= maxFolderScan)
                         {
-                            StartupHandler.WriteStartupLog($"[BG-PRELOAD] stopped: reached maxFolderScan={maxFolderScan}");
+                            LogWriter.WriteStartupLog($"[BG-PRELOAD] stopped: reached maxFolderScan={maxFolderScan}");
                             return;
                         }
 
@@ -420,7 +420,7 @@ namespace MangaViewer
                         }
                         catch (Exception ex)
                         {
-                            StartupHandler.WriteStartupLog($"[BG-PRELOAD] scan error folder={Path.GetFileName(folderPath)} error={ex.GetType().Name}");
+                            LogWriter.WriteStartupLog($"[BG-PRELOAD] scan error folder={Path.GetFileName(folderPath)} error={ex.GetType().Name}");
                             continue;
                         }
 
@@ -451,7 +451,7 @@ namespace MangaViewer
                             // 空き容量チェック（巻ごと）
                             if (!HasSufficientFreeSpace(cacheRoot, minFreeSpaceBytes))
                             {
-                                StartupHandler.WriteStartupLog($"[BG-PRELOAD] stop: free space below threshold at folderIndex={i} vol={v}");
+                                LogWriter.WriteStartupLog($"[BG-PRELOAD] stop: free space below threshold at folderIndex={i} vol={v}");
                                 return;
                             }
 
@@ -460,11 +460,11 @@ namespace MangaViewer
 
                             if (CbzCacheHelper.IsCacheReady(cacheDir))
                             {
-                                StartupHandler.WriteStartupLog($"[BG-PRELOAD] skip cached: folder={Path.GetFileName(folderPath)} vol={v} file={Path.GetFileName(cbzPath)}");
+                                LogWriter.WriteStartupLog($"[BG-PRELOAD] skip cached: folder={Path.GetFileName(folderPath)} vol={v} file={Path.GetFileName(cbzPath)}");
                                 continue;
                             }
 
-                            StartupHandler.WriteStartupLog($"[BG-PRELOAD] preload: folder={Path.GetFileName(folderPath)} vol={v} file={Path.GetFileName(cbzPath)}");
+                            LogWriter.WriteStartupLog($"[BG-PRELOAD] preload: folder={Path.GetFileName(folderPath)} vol={v} file={Path.GetFileName(cbzPath)}");
                             RequestPreload(manager, cbzPath, PreloadPriority.BackgroundList);
 
                             // この巻の展開完了を待ってから次へ（最大 120 秒）
@@ -481,11 +481,11 @@ namespace MangaViewer
                         }
                     }
 
-                    StartupHandler.WriteStartupLog($"[BG-PRELOAD] completed scanned={scanned}");
+                    LogWriter.WriteStartupLog($"[BG-PRELOAD] completed scanned={scanned}");
                 }
                 catch (Exception ex)
                 {
-                    StartupHandler.WriteStartupLog($"[BG-PRELOAD] unexpected error: {ex.GetType().Name} {ex.Message}");
+                    LogWriter.WriteStartupLog($"[BG-PRELOAD] unexpected error: {ex.GetType().Name} {ex.Message}");
                 }
             });
         }

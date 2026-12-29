@@ -68,12 +68,12 @@ namespace MangaViewer
                                 entries[key] = e;
                         }
                     }
-                    StartupHandler.WriteStartupLog($"[PLAYBACK] loaded {entries.Count} entries from playback-history.json");
+                    LogWriter.WriteStartupLog($"[PLAYBACK] loaded {entries.Count} entries from playback-history.json");
                     return entries;
                 }
                 catch (Exception ex)
                 {
-                    StartupHandler.WriteErrorLog($"[PLAYBACK] load failed: {ex.Message}");
+                    LogWriter.WriteErrorLog($"[PLAYBACK] load failed: {ex.Message}");
                 }
             }
 
@@ -97,7 +97,7 @@ namespace MangaViewer
             }
 
             if (migrated > 0)
-                StartupHandler.WriteStartupLog($"[PLAYBACK] migrated {migrated} entries from setting.json");
+                LogWriter.WriteStartupLog($"[PLAYBACK] migrated {migrated} entries from setting.json");
 
             return entries;
         }
@@ -353,7 +353,7 @@ namespace MangaViewer
                 }
                 catch (Exception ex)
                 {
-                    StartupHandler.WriteErrorLog($"[PLAYBACK] save failed: {ex.Message}");
+                    LogWriter.WriteErrorLog($"[PLAYBACK] save failed: {ex.Message}");
                 }
             }
         }

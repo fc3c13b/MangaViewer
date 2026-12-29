@@ -23,7 +23,7 @@ namespace MangaViewer
             if (!string.Equals(form._lastRenderedInfoLabelText, nextText, StringComparison.Ordinal))
             {
                 form._lastRenderedInfoLabelText = nextText;
-                StartupHandler.WriteStartupLog($"[INFO-LABEL] source={source} mode=base text={TrimForLog(nextText)}");
+                LogWriter.WriteStartupLog($"[INFO-LABEL] source={source} mode=base text={TrimForLog(nextText)}");
             }
 
             form.labelInfo.Text = nextText;

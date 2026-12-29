@@ -5,9 +5,11 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 #if USE_SKIA
 using SkiaSharp;
 #endif
+using LibHeifSharp;
 
 namespace MangaViewer
 {
@@ -156,6 +158,20 @@ namespace MangaViewer
                     string actualFormat = DetectImageFormatFromBytes(fileBytes);
                     bool useSkiaPreferred = SkiaPreferredExtensions.Contains(ext) || actualFormat == "webp";
                     Bitmap? bitmap = null;
+                    // AVIF は Skia/GDI+ では読めないため、両者より前に LibHeif でデコードする。
+                    // USE_SKIA と独立（常に参照）。失敗時は null のまま Skia/GDI+ へフォールスルーし、
+                    // 最終的に DECODE FAILED ログ＋ null 返却になる。
+                    if (ext == ".avif" || actualFormat == "avif")
+                    {
+                        try
+                        {
+                            bitmap = DecodeWithLibHeif(imagePath, MaxDecodeEdge);
+                        }
+                        catch (HeifException) { bitmap = null; }
+                        catch (TypeLoadException) { bitmap = null; }
+                        catch (FileNotFoundException) { bitmap = null; }
+                        catch (OutOfMemoryException) { bitmap = null; }
+                    }
                     #if USE_SKIA
                     if (useSkiaPreferred && bitmap == null)
                     {
@@ -205,6 +221,51 @@ namespace MangaViewer
                  DebugLog($"[ImageService] LoadOrGetCachedImage {imagePath} elapsed={sw.ElapsedMilliseconds}ms hit={hit}");
             }
             return result;
+        }
+
+        /// <summary>
+        /// LibHeif（libheif 1.20.2）で AVIF を 32bpp ARGB の Bitmap にデコードする。
+        /// アニメーション AVIF は主画像（1コマ目）を表示する。HeifDecodingOptions に
+        /// 縮小デコード相当の指定がないため、MaxDecodeEdge 超はデコード後に縮小する。
+        /// 失敗時は例外を投げる（呼び出し側で null 化してフォールスルーさせる）。
+        /// </summary>
+        private static Bitmap DecodeWithLibHeif(string imagePath, int maxEdge)
+        {
+            using var ctx = new HeifContext(imagePath);
+            using var handle = ctx.GetPrimaryImageHandle();
+            using var image = handle.Decode(HeifColorspace.Rgb, HeifChroma.InterleavedRgba32, new HeifDecodingOptions());
+            if (image.Width <= 0 || image.Height <= 0)
+                throw new HeifException("Invalid AVIF dimensions.");
+            var plane = image.GetPlane(HeifChannel.Interleaved);
+            var bitmap = new Bitmap(image.Width, image.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            var rect = new Rectangle(0, 0, bitmap.Width, bitmap.Height);
+            var data = bitmap.LockBits(rect, System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                unsafe
+                {
+                    for (int y = 0; y < bitmap.Height; y++)
+                        Buffer.MemoryCopy((void*)(plane.Scan0 + y * plane.Stride),
+                                          (void*)(data.Scan0 + y * data.Stride),
+                                          bitmap.Width * 4, bitmap.Width * 4);
+                }
+            }
+            finally { bitmap.UnlockBits(data); }
+            if (maxEdge > 0 && Math.Max(bitmap.Width, bitmap.Height) > maxEdge)
+            {
+                double s = (double)maxEdge / Math.Max(bitmap.Width, bitmap.Height);
+                var dst = new Bitmap(Math.Max(1, (int)Math.Round(bitmap.Width * s)),
+                                      Math.Max(1, (int)Math.Round(bitmap.Height * s)),
+                                      System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(dst))
+                {
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(bitmap, 0, 0, dst.Width, dst.Height);
+                }
+                bitmap.Dispose();
+                return dst;
+            }
+            return bitmap;
         }
 
 #if USE_SKIA
@@ -499,6 +560,15 @@ namespace MangaViewer
                 data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P')
             {
                 return "webp";
+            }
+
+            // AVIF: ftyp box, brand "avif" (静止画) / "avis" (アニメーション)
+            if (data.Length >= 12 &&
+                data[4] == 'f' && data[5] == 't' && data[6] == 'y' && data[7] == 'p' &&
+                ((data[8] == 'a' && data[9] == 'v' && data[10] == 'i' && data[11] == 'f') ||
+                 (data[8] == 'a' && data[9] == 'v' && data[10] == 'i' && data[11] == 's')))
+            {
+                return "avif";
             }
 
             return "unknown";

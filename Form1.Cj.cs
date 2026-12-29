@@ -27,17 +27,17 @@ namespace MangaViewer
         {
             try
             {
-                StartupHandler.WriteStartupLog($"[Form1] LoadCjForParent called: {parentFolder}, autoCreate={autoCreate}, syncOnLoad={syncOnLoad}");
+                LogWriter.WriteStartupLog($"[Form1] LoadCjForParent called: {parentFolder}, autoCreate={autoCreate}, syncOnLoad={syncOnLoad}");
 
                 if (string.IsNullOrEmpty(parentFolder))
                 {
-                    StartupHandler.WriteStartupLog("[Form1] LoadCjForParent: empty parentFolder, returning.");
+                    LogWriter.WriteStartupLog("[Form1] LoadCjForParent: empty parentFolder, returning.");
                     return;
                 }
 
                 if (_activeCjParentFolder == parentFolder && _activeCjData != null && !syncOnLoad)
                 {
-                    StartupHandler.WriteStartupLog($"[Form1] LoadCjForParent: already loaded for {parentFolder}, skipping.");
+                    LogWriter.WriteStartupLog($"[Form1] LoadCjForParent: already loaded for {parentFolder}, skipping.");
                     return;
                 }
 
@@ -48,9 +48,9 @@ namespace MangaViewer
                     _activeCjParentFolder = parentFolder;
                     _activeCjData = result.Value.data;
                     _activeDbFile = result.Value.cjFile;
-                    StartupHandler.WriteStartupLog($"[KEY3] create from scratch=no parent={parentFolder}");
+                    LogWriter.WriteStartupLog($"[KEY3] create from scratch=no parent={parentFolder}");
 
-                    StartupHandler.WriteStartupLog(
+                    LogWriter.WriteStartupLog(
                         $"[Form1] LoadCjForParent OK: cjFile={_activeDbFile}, " +
                         $"FoldersMapCount={_activeCjData.Folders.Count}");
 
@@ -73,24 +73,24 @@ namespace MangaViewer
                     }
 
                     _settings.LastRootFolder = parentFolder;
-                    SettingsManager.Save(_settings);
+                    _settingsManager.Save(_settings);
                     ScheduleWindowTitleUpdate();
                 }
                 else if (autoCreate)
                 {
-                    StartupHandler.WriteStartupLog($"[KEY3] create from scratch=yes parent={parentFolder}");
-                    StartupHandler.WriteStartupLog($"[Form1] LoadCjForParent: no CJ found for {parentFolder}, creating new.");
+                    LogWriter.WriteStartupLog($"[KEY3] create from scratch=yes parent={parentFolder}");
+                    LogWriter.WriteStartupLog($"[Form1] LoadCjForParent: no CJ found for {parentFolder}, creating new.");
                     CreateCjForParent(parentFolder);
                 }
                 else
                 {
                     // autoCreate=false → DB not found, do nothing so caller can handle.
-                    StartupHandler.WriteStartupLog($"[Form1] LoadCjForParent: no CJ found for {parentFolder}, autoCreate=false.");
+                    LogWriter.WriteStartupLog($"[Form1] LoadCjForParent: no CJ found for {parentFolder}, autoCreate=false.");
                 }
             }
             catch (Exception ex)
             {
-                StartupHandler.WriteErrorLog($"[Form1] LoadCjForParent error: {ex}");
+                LogWriter.WriteErrorLog($"[Form1] LoadCjForParent error: {ex}");
             }
         }
 
@@ -125,12 +125,12 @@ namespace MangaViewer
                 }
 
                 bool ok = CjService.SaveCommonCache(commonCache);
-                StartupHandler.WriteStartupLog(
+                LogWriter.WriteStartupLog(
                     $"[CommonCache] Updated and saved: count={commonCache.Count}, success={ok}");
             }
             catch (Exception ex)
             {
-                StartupHandler.WriteErrorLog($"[CommonCache] Failed to update: {ex}");
+                LogWriter.WriteErrorLog($"[CommonCache] Failed to update: {ex}");
             }
         }
 
@@ -152,7 +152,7 @@ namespace MangaViewer
                 _activeCjData = cjData;
                 _activeDbFile = cjPath;
 
-                StartupHandler.WriteStartupLog(
+                LogWriter.WriteStartupLog(
                     $"[Form1] SyncCjForParent done: updated={updated}, added={added}, removed={removed}, FoldersMapCount={cjData.Folders.Count}");
 
                 // Track newly added folders for yellow highlight
@@ -177,7 +177,7 @@ namespace MangaViewer
                 UpdateAndSaveCommonCache();
 
                 _settings.LastRootFolder = parentFolder;
-                SettingsManager.Save(_settings);
+                _settingsManager.Save(_settings);
                 // Apply startup selection after list is ready
                 ApplyStartupSelection();
 
@@ -186,7 +186,7 @@ namespace MangaViewer
             }
             catch (Exception ex)
             {
-                StartupHandler.WriteErrorLog($"[Form1] SyncCjForParent error: {ex}");
+                LogWriter.WriteErrorLog($"[Form1] SyncCjForParent error: {ex}");
                 MessageBox.Show(this, "CJ同期エラー:\n" + ex.Message, "CJ エラー", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 UpdateInfoLabelBase("CJ同期に失敗しました。", "sync-cj:error");
             }
@@ -238,7 +238,7 @@ namespace MangaViewer
                 UpdateAndSaveCommonCache();
 
                 _settings.LastRootFolder = parentFolder;
-                SettingsManager.Save(_settings);
+                _settingsManager.Save(_settings);
 
                 ScheduleWindowTitleUpdate();
                 UpdateInfoLabelBase($"CJ作成完了: {parentFolder}", "create-cj:done");
@@ -268,7 +268,7 @@ namespace MangaViewer
         /// </summary>
         internal void BuildRankFilteredListFromActiveCj()
         {
-            FormNavigator.BuildRankFiltered(this);
+            _formNavigator.BuildRankFiltered(this);
         }
     }
 }

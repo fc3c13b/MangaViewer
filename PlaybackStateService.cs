@@ -191,7 +191,7 @@ namespace MangaViewer
             form._settings.LastViewedCbzFile = lastCbzFile;
             form._settings.LastViewedCbzFileByTitle[key] = lastCbzFile;
             form._settings.LastViewedImageIndex = index;
-            SettingsManager.Save(form._settings);
+            form._settingsManager.Save(form._settings);
         }
 
         // ===== ページ表示時の既読記録 =====

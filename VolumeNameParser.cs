@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace MangaViewer
@@ -21,6 +23,33 @@ namespace MangaViewer
         private static readonly Regex SingleVolumePattern = new Regex(
             @"第\s*(\d+)\s*巻",
             RegexOptions.Compiled);
+
+        private static readonly Regex VolumeKanPattern = new Regex(@"第?\s*(\d+)(?:[bBwWsS])?\s*巻", RegexOptions.Compiled);
+        private static readonly Regex VolumeLatinPattern = new Regex(@"(?:vol(?:ume)?\.?\s*)(\d+)(?:[bBwWsS])?", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex VolumeParenPattern = new Regex(@"[\(\（]\s*(\d+)(?:[bBwWsS])?\s*[\)）]", RegexOptions.Compiled);
+        private static readonly Regex VolumeTailNumberPattern = new Regex(@"(\d+)(?:[bBwWsS])?\s*$", RegexOptions.Compiled);
+        private static readonly Regex VolumeHeadNumberPattern = new Regex(@"^(\d+)(?:[bBwWsS])?\b", RegexOptions.Compiled);
+
+        public static string NormalizeFullWidthDigits(string input)
+        {
+            if (string.IsNullOrEmpty(input)) return "";
+            var sb = new StringBuilder(input.Length);
+            foreach (char c in input)
+                sb.Append(c >= '０' && c <= '９' ? (char)(c - '０' + '0') : c);
+            return sb.ToString();
+        }
+
+        public static int ExtractVolumeNumber(string filePath)
+        {
+            string name = NormalizeFullWidthDigits(Path.GetFileNameWithoutExtension(filePath));
+            foreach (var pattern in new[] { VolumeKanPattern, VolumeLatinPattern, VolumeParenPattern, VolumeTailNumberPattern, VolumeHeadNumberPattern })
+            {
+                var m = pattern.Match(name);
+                if (m.Success && int.TryParse(m.Groups[1].Value, out var v))
+                    return v;
+            }
+            return int.MaxValue;
+        }
 
         public static int? TryParseVolumeNumber(string folderName)
         {

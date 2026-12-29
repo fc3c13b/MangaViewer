@@ -24,23 +24,23 @@ namespace MangaViewer
         public string ErrorMessage { get; set; } = "";
     }
 
-    internal static class RarProcessor
+    internal class RarProcessor
     {
-        public static List<RarProcessItem> ScanRarFiles(string folderPath)
+        public List<RarProcessItem> ScanRarFiles(string folderPath)
         {
             var result = new List<RarProcessItem>();
             if (!Directory.Exists(folderPath))
                 return result;
 
             var rarFiles = Directory.GetFiles(folderPath, "*.rar", SearchOption.TopDirectoryOnly);
-            StartupHandler.WriteStartupLog($"[RarProcessor] ScanRarFiles folder={folderPath}, found {rarFiles.Length} rar files");
+            LogWriter.WriteStartupLog($"[RarProcessor] ScanRarFiles folder={folderPath}, found {rarFiles.Length} rar files");
             
             foreach (var rarFile in rarFiles)
             {
                 try
                 {
                     var item = AnalyzeRarFile(rarFile);
-                    StartupHandler.WriteStartupLog($"[RarProcessor] Analyzed {item.FileName}: FolderCount={item.FolderCount}");
+                    LogWriter.WriteStartupLog($"[RarProcessor] Analyzed {item.FileName}: FolderCount={item.FolderCount}");
                     if (item.FolderCount >= 2)
                     {
                         // RARファイル名と親フォルダパスをキャッシュに登録
@@ -51,12 +51,12 @@ namespace MangaViewer
                     }
                     else
                     {
-                        StartupHandler.WriteStartupLog($"[RarProcessor] Skipped {item.FileName}: FolderCount={item.FolderCount} < 2");
+                        LogWriter.WriteStartupLog($"[RarProcessor] Skipped {item.FileName}: FolderCount={item.FolderCount} < 2");
                     }
                 }
                 catch (Exception ex)
                 {
-                    StartupHandler.WriteErrorLog($"[RarProcessor] Scan failed: {rarFile} -> {ex.Message}");
+                    LogWriter.WriteErrorLog($"[RarProcessor] Scan failed: {rarFile} -> {ex.Message}");
                 }
             }
 
@@ -66,7 +66,7 @@ namespace MangaViewer
             return result;
         }
 
-        private static RarProcessItem AnalyzeRarFile(string rarPath)
+        private RarProcessItem AnalyzeRarFile(string rarPath)
         {
             var item = new RarProcessItem { RarPath = rarPath };
 
@@ -80,7 +80,7 @@ namespace MangaViewer
             var secondLevelFolders = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
 
             var entries = archive.Entries.Where(e => !e.IsDirectory).ToList();
-            StartupHandler.WriteStartupLog($"[RarProcessor] OpenArchive {Path.GetFileName(rarPath)}: found {entries.Count} entries");
+            LogWriter.WriteStartupLog($"[RarProcessor] OpenArchive {Path.GetFileName(rarPath)}: found {entries.Count} entries");
 
             foreach (var entry in entries)
             {
@@ -122,17 +122,17 @@ namespace MangaViewer
                     {
                         folderCount = level2.Count;
                         subFolders = level2.OrderBy(x => x).ToList();
-                        StartupHandler.WriteStartupLog($"[RarProcessor] {Path.GetFileName(rarPath)}: root=1, level2 has {level2.Count} folders: {string.Join(", ", level2)}");
+                        LogWriter.WriteStartupLog($"[RarProcessor] {Path.GetFileName(rarPath)}: root=1, level2 has {level2.Count} folders: {string.Join(", ", level2)}");
                     }
                     else
                     {
-                        StartupHandler.WriteStartupLog($"[RarProcessor] {Path.GetFileName(rarPath)}: root=1, level2 has {level2.Count} items → 単一フォルダ");
+                        LogWriter.WriteStartupLog($"[RarProcessor] {Path.GetFileName(rarPath)}: root=1, level2 has {level2.Count} items → 単一フォルダ");
                     }
                 }
             }
             else
             {
-                StartupHandler.WriteStartupLog($"[RarProcessor] {Path.GetFileName(rarPath)} root folders: {string.Join(", ", rootFolders)}");
+                LogWriter.WriteStartupLog($"[RarProcessor] {Path.GetFileName(rarPath)} root folders: {string.Join(", ", rootFolders)}");
             }
 
             item.FolderCount = folderCount;
@@ -141,7 +141,7 @@ namespace MangaViewer
             return item;
         }
 
-        public static async Task ProcessSelectedAsync(
+        public async Task ProcessSelectedAsync(
             List<RarProcessItem> items,
             IProgress<(int current, int total, string fileName, string status)> progress,
             CancellationToken cancellationToken)
@@ -172,16 +172,16 @@ namespace MangaViewer
                     item.Status = "巻フォルダ検出中...";
 
                     var allDirs = Directory.GetDirectories(extractRoot);
-                    StartupHandler.WriteStartupLog($"[RarProcessor] {item.FileName}: ExtractRoot={extractRoot}, Found {allDirs.Length} directories: {string.Join(", ", allDirs.Select(Path.GetFileName))}");
+                    LogWriter.WriteStartupLog($"[RarProcessor] {item.FileName}: ExtractRoot={extractRoot}, Found {allDirs.Length} directories: {string.Join(", ", allDirs.Select(Path.GetFileName))}");
 
                     var volumeFolders = VolumeNameParser.FindVolumeFolders(extractRoot);
                     
                     // 1段目で0件なら、再帰探索にフォールバック
                     if (volumeFolders.Count == 0)
                     {
-                        StartupHandler.WriteStartupLog($"[RarProcessor] {item.FileName}: 1段目で0件、再帰探索にフォールバック");
+                        LogWriter.WriteStartupLog($"[RarProcessor] {item.FileName}: 1段目で0件、再帰探索にフォールバック");
                         volumeFolders = VolumeNameParser.FindVolumeFolders(extractRoot, recursive: true);
-                        StartupHandler.WriteStartupLog($"[RarProcessor] {item.FileName}: 再帰探索結果 {volumeFolders.Count} folders: {string.Join(", ", volumeFolders.Select(v => $"{Path.GetFileName(v.folderPath)}={v.volumeNumber}"))}");
+                        LogWriter.WriteStartupLog($"[RarProcessor] {item.FileName}: 再帰探索結果 {volumeFolders.Count} folders: {string.Join(", ", volumeFolders.Select(v => $"{Path.GetFileName(v.folderPath)}={v.volumeNumber}"))}");
                         
                         // 再帰探索で同じ巻数番号が複数見つかった場合、パスが短い方（浅い方）のみを使用
                         var grouped = volumeFolders.GroupBy(v => v.volumeNumber)
@@ -189,7 +189,7 @@ namespace MangaViewer
                             .ToList();
                         if (grouped.Count != volumeFolders.Count)
                         {
-                            StartupHandler.WriteStartupLog($"[RarProcessor] {item.FileName}: 重複巻数を除去 {volumeFolders.Count} → {grouped.Count}");
+                            LogWriter.WriteStartupLog($"[RarProcessor] {item.FileName}: 重複巻数を除去 {volumeFolders.Count} → {grouped.Count}");
                             volumeFolders = grouped;
                         }
                     }
@@ -206,7 +206,7 @@ namespace MangaViewer
                     progress.Report((current, total, item.FileName, $"圧縮中 ({volumeFolders.Count}巻)..."));
                     item.Status = "圧縮中...";
 
-                    StartupHandler.WriteStartupLog($"[RarProcessor] {item.FileName}: 圧縮ループ開始 - volumeFolders.Count={volumeFolders.Count}");
+                    LogWriter.WriteStartupLog($"[RarProcessor] {item.FileName}: 圧縮ループ開始 - volumeFolders.Count={volumeFolders.Count}");
 
                     foreach (var (folderPath, volNum) in volumeFolders)
                     {
@@ -220,9 +220,9 @@ namespace MangaViewer
                             File.Delete(zipPath);
                         }
 
-                        StartupHandler.WriteStartupLog($"[RarProcessor] {item.FileName}: 圧縮開始 - folder={folderPath}, zip={zipPath}");
+                        LogWriter.WriteStartupLog($"[RarProcessor] {item.FileName}: 圧縮開始 - folder={folderPath}, zip={zipPath}");
                     await Task.Run(() => ZipFolder(folderPath, zipPath, new Progress<string>(s => progress.Report((current, total, item.FileName, $"第{volNum}巻: {s}")))), cancellationToken);
-                    StartupHandler.WriteStartupLog($"[RarProcessor] {item.FileName}: 圧縮完了 - zip={zipPath}");
+                    LogWriter.WriteStartupLog($"[RarProcessor] {item.FileName}: 圧縮完了 - zip={zipPath}");
                         
                         progress.Report((current, total, item.FileName, $"圧縮完了: 第{volNum}巻"));
                     }
@@ -230,8 +230,8 @@ namespace MangaViewer
                     progress.Report((current, total, item.FileName, "クリーンアップ中..."));
                     item.Status = "クリーンアップ中...";
 
-                    StartupHandler.WriteStartupLog($"[RarProcessor] {item.FileName}: クリーンアップ開始 - extractRoot={extractRoot}");
-                    StartupHandler.WriteStartupLog($"[RarProcessor] {item.FileName}: extractRootがnullまたは存在しない: {extractRoot == null} / {Directory.Exists(extractRoot ?? "")}");
+                    LogWriter.WriteStartupLog($"[RarProcessor] {item.FileName}: クリーンアップ開始 - extractRoot={extractRoot}");
+                    LogWriter.WriteStartupLog($"[RarProcessor] {item.FileName}: extractRootがnullまたは存在しない: {extractRoot == null} / {Directory.Exists(extractRoot ?? "")}");
                     
                     if (extractRoot != null && Directory.Exists(extractRoot))
                     {
@@ -255,16 +255,16 @@ namespace MangaViewer
                                     Directory.Delete(extractRoot, false);
                                 }
                             });
-                            StartupHandler.WriteStartupLog($"[RarProcessor] {item.FileName}: クリーンアップ完了");
+                            LogWriter.WriteStartupLog($"[RarProcessor] {item.FileName}: クリーンアップ完了");
                         }
                         catch (Exception ex)
                         {
-                            StartupHandler.WriteErrorLog($"[RarProcessor] {item.FileName}: クリーンアップ失敗 - {ex.Message}");
+                            LogWriter.WriteErrorLog($"[RarProcessor] {item.FileName}: クリーンアップ失敗 - {ex.Message}");
                         }
                     }
                     item.Status = "完了";
                     progress.Report((current, total, item.FileName, "完了"));
-                    StartupHandler.WriteStartupLog($"[RarProcessor] {item.FileName}: 処理完了 - Status={item.Status}");
+                    LogWriter.WriteStartupLog($"[RarProcessor] {item.FileName}: 処理完了 - Status={item.Status}");
                 }
                 catch (OperationCanceledException)
                 {
@@ -294,7 +294,7 @@ namespace MangaViewer
                 {
                     item.Status = $"失敗: {ex.Message}";
                     item.ErrorMessage = ex.ToString();
-                    StartupHandler.WriteErrorLog($"[RarProcessor] Process failed: {item.FileName} -> {ex}");
+                    LogWriter.WriteErrorLog($"[RarProcessor] Process failed: {item.FileName} -> {ex}");
                     
                     if (extractRoot != null && Directory.Exists(extractRoot))
                     {
@@ -319,7 +319,7 @@ namespace MangaViewer
             }
         }
 
-        private static string ExtractRar(string rarPath, IProgress<string> progress)
+        private string ExtractRar(string rarPath, IProgress<string> progress)
         {
             string tempRoot = Path.Combine(
                 Path.GetTempPath(), 
@@ -350,7 +350,7 @@ namespace MangaViewer
             return tempRoot;
         }
 
-        private static void ZipFolder(string sourceFolder, string zipPath, IProgress<string> progress)
+        private void ZipFolder(string sourceFolder, string zipPath, IProgress<string> progress)
         {
             progress.Report("圧縮開始...");
             string parentDir = Path.GetDirectoryName(sourceFolder)!;

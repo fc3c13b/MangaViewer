@@ -13,17 +13,26 @@ namespace MangaViewer
     /// 依存関係の構築・初期設定・エラーハンドリングを一元管理。
     /// TASK09.29: DB(JSON) は起動時に「1回だけ」読み込み、以降は再読込しない。
     /// </summary>
-    public static class StartupHandler
+    public class StartupHandler
     {
+        private readonly SettingsManager _settingsManager;
+        private readonly Func<IWin32Window, string, string, MessageBoxButtons, MessageBoxIcon, DialogResult> _showMessage;
 
-        public static void Initialize(Form1 form)
+        public StartupHandler(SettingsManager settingsManager,
+            Func<IWin32Window, string, string, MessageBoxButtons, MessageBoxIcon, DialogResult> showMessage)
+        {
+            _settingsManager = settingsManager;
+            _showMessage = showMessage;
+        }
+
+        public void Initialize(Form1 form)
         {
             LogWriter.Init();
 
             try
             {
                 // 1. Settings ロード
-                var (settings, errors) = SettingsManager.LoadWithValidation();
+                var (settings, errors) = _settingsManager.LoadWithValidation();
                 form._settings = settings;
 
                 // 1b. 既読履歴を起動時に一度だけロード（setting.json からの移行も含む）
@@ -31,7 +40,7 @@ namespace MangaViewer
 
                 if (errors.Count > 0)
                 {
-                    MessageBox.Show(
+                    _showMessage(
                         form,
                         "設定に不正な値が含まれているため、該当項目はデフォルト値を使用します。" + Environment.NewLine +
                             Environment.NewLine + string.Join(Environment.NewLine, errors),
@@ -55,10 +64,9 @@ namespace MangaViewer
             catch (Exception ex)
             {
                 form.EnsureBasicLayout();
-                WriteErrorLog($"Form1_Load error: {ex}");
+                LogWriter.WriteErrorLog($"Form1_Load error: {ex}");
                 form.UpdateInfoLabelBase("初期化エラーが発生しました。", "startup:init-error");
-                MessageBox.Show(
-                    form,
+                _showMessage(form,
                     "起動中にエラーが発生しました。\n\n" + ex.Message,
                     "起動エラー",
                     MessageBoxButtons.OK,
@@ -67,7 +75,7 @@ namespace MangaViewer
         }
 
         // Public for Form1 to track completion during shutdown.
-        public static Task RunBackgroundInit(Form1 form, Settings settings)
+        public Task RunBackgroundInit(Form1 form, Settings settings)
         {
             string lastRoot = settings.LastRootFolder;
 
@@ -75,7 +83,7 @@ namespace MangaViewer
             {
                 try
                 {
-                    WriteStartupLog($"[Startup] LastRootFolder={lastRoot}, Exists={Directory.Exists(lastRoot)}");
+                    LogWriter.WriteStartupLog($"[Startup] LastRootFolder={lastRoot}, Exists={Directory.Exists(lastRoot)}");
 
                     bool loadedCj = false;
                     string? failReason = null;
@@ -83,7 +91,7 @@ namespace MangaViewer
                     // ===== 1. LastRootFolder の DB を試す（1回のみ） =====
                     if (!string.IsNullOrEmpty(lastRoot) && Directory.Exists(lastRoot))
                     {
-                        WriteStartupLog("[Startup] LoadCjForParent start");
+                        LogWriter.WriteStartupLog("[Startup] LoadCjForParent start");
                         InvokeIfSafeSync(form, () => form.LoadCjForParentForStartup(lastRoot));
 
                         var (ok, reason) = EvaluateLoadResult(form);
@@ -106,7 +114,7 @@ namespace MangaViewer
                     // ===== 2. キャッシュDBから「最新1つ」のみ試す（TASK09.29） =====
                     if (!loadedCj)
                     {
-                        WriteStartupLog("LastRootFolder failed/empty. Trying latest cache DB only...");
+                        LogWriter.WriteStartupLog("LastRootFolder failed/empty. Trying latest cache DB only...");
                         var (cacheLoaded, cacheReason) = TryRestoreFromLatestCache(form);
                         loadedCj = cacheLoaded;
                         failReason ??= cacheReason;
@@ -118,7 +126,7 @@ namespace MangaViewer
                     // ===== 3. 結果処理 =====
                     if (loadedCj && form._folderList.Count > 0)
                     {
-                        WriteStartupLog($"[Startup] Final OK path: DBList={form._folderList.Count}");
+                        LogWriter.WriteStartupLog($"[Startup] Final OK path: DBList={form._folderList.Count}");
 
                         // 未評価を優先する設定を考慮してフォルダを選択する。
                         form._currentFolderIndex = form.ResolveStartupFolderIndex();
@@ -144,7 +152,7 @@ namespace MangaViewer
                     }
                     else
                     {
-                        WriteStartupLog($"[Startup] Final EMPTY: loadedCj={loadedCj}, DBListCount={(int)(form._folderList?.Count ?? 0)}");
+                        LogWriter.WriteStartupLog($"[Startup] Final EMPTY: loadedCj={loadedCj}, DBListCount={(int)(form._folderList?.Count ?? 0)}");
 
                         InvokeIfSafe(form, () =>
                         {
@@ -153,16 +161,16 @@ namespace MangaViewer
                             form._displayManager.DisplayImages(form._currentIndex);
                             form.UpdateInfoLabelBase("DBList が空です。キー3でフォルダを選択してください。", "startup:empty");
                             if (!string.IsNullOrEmpty(failReason))
-                                WriteErrorLog($"[Startup] DB load failed: {failReason}");
+                                LogWriter.WriteErrorLog($"[Startup] DB load failed: {failReason}");
                         });
                     }
 
-                    WriteStartupLog("Form1_Load complete");
+                    LogWriter.WriteStartupLog("Form1_Load complete");
                 }
                 catch (Exception ex)
                 {
                     InvokeIfSafe(form, () => form.EnsureBasicLayout());
-                    WriteErrorLog($"Background init error: {ex}");
+                    LogWriter.WriteErrorLog($"Background init error: {ex}");
                     InvokeIfSafe(form, () => { form.UpdateInfoLabelBase("初期化エラーが発生しました。", "startup:bg-error"); });
                 }
             });
@@ -171,7 +179,7 @@ namespace MangaViewer
         /// <summary>
         /// Form が破棄されていない場合のみ安全に同期 Invoke を実行する。
         /// </summary>
-        private static void InvokeIfSafeSync(Form1 form, Action action)
+        private void InvokeIfSafeSync(Form1 form, Action action)
         {
             if (form.IsDisposed || !form.IsHandleCreated)
                 return;
@@ -192,7 +200,7 @@ namespace MangaViewer
         /// <summary>
         /// Form が破棄されていない場合のみ安全にInvokeを実行する。
         /// </summary>
-        private static void InvokeIfSafe(Form1 form, Action action)
+        private void InvokeIfSafe(Form1 form, Action action)
         {
             if (form.IsDisposed || form.IsHandleCreated == false)
                 return;
@@ -208,7 +216,7 @@ namespace MangaViewer
             }
         }
 
-        private static bool listBoxFoldersSafe(Form1 form, out ListBox lb)
+        private bool listBoxFoldersSafe(Form1 form, out ListBox lb)
         {
             lb = form.listBoxFolders;
             return lb != null;
@@ -217,7 +225,7 @@ namespace MangaViewer
         /// <summary>
         /// フォルダインデックスが有効ならそのパスを返し、無効なら0番目のフォルダに修正して返す。
         /// </summary>
-        private static string EnsureValidFolderIndex(Form1 form)
+        private string EnsureValidFolderIndex(Form1 form)
         {
             if (form._folderList.Count == 0) return "";
 
@@ -231,7 +239,7 @@ namespace MangaViewer
         /// <summary>
         /// DB読み込み結果を評価し、失敗時は具体的な理由を返す。
         /// </summary>
-        private static (bool ok, string? reason) EvaluateLoadResult(Form1 form)
+        private (bool ok, string? reason) EvaluateLoadResult(Form1 form)
         {
             // CJデータ自体がない → ファイルが見つからない／読み込めない
             if (form._activeCjData == null)
@@ -279,7 +287,7 @@ namespace MangaViewer
         }
 
         // DBが使えない理由を1回だけ通知（起動時用）
-        private static void ShowDbUnavailableNotice(Form1 form, List<string> reasons)
+        private void ShowDbUnavailableNotice(Form1 form, List<string> reasons)
         {
             try
             {
@@ -289,8 +297,7 @@ namespace MangaViewer
                 foreach (var r in reasons)
                     sb.AppendLine(r);
 
-                MessageBox.Show(
-                    form,
+                _showMessage(form,
                     sb.ToString().Trim(),
                     "DB 読み込みエラー",
                     MessageBoxButtons.OK,
@@ -303,19 +310,19 @@ namespace MangaViewer
         /// キャッシュDBのうち「最新1つ」のみを試す（TASK09.29）。
         /// ダイアログなし・再試行なし。起動時のフォールバックとして1回だけ使う。
         /// </summary>
-        private static (bool loaded, string? reason) TryRestoreFromLatestCache(Form1 form)
+        private (bool loaded, string? reason) TryRestoreFromLatestCache(Form1 form)
         {
             try
             {
                 var cacheDir = AppPaths.CacheDir;
-                WriteStartupLog($"[TryRestoreFromLatestCache] CacheDir={cacheDir}, Exists={Directory.Exists(cacheDir)}");
+                LogWriter.WriteStartupLog($"[TryRestoreFromLatestCache] CacheDir={cacheDir}, Exists={Directory.Exists(cacheDir)}");
 
                 if (!Directory.Exists(cacheDir))
                     return (false, "[キャッシュ] キャッシュディレクトリが見つかりません。");
 
                 // Find all ratings_cache_*.json files
                 var cacheFiles = Directory.GetFiles(cacheDir, "ratings_cache_*.json");
-                WriteStartupLog($"[TryRestoreFromLatestCache] CacheFilesCount={cacheFiles.Length}");
+                LogWriter.WriteStartupLog($"[TryRestoreFromLatestCache] CacheFilesCount={cacheFiles.Length}");
 
                 if (cacheFiles.Length == 0)
                     return (false, "[キャッシュ] キャッシュDBが見つかりませんでした。");
@@ -325,7 +332,7 @@ namespace MangaViewer
                     DateTime.Compare(File.GetLastWriteTimeUtc(b), File.GetLastWriteTimeUtc(a)));
 
                 var cacheFile = cacheFiles[0];
-                WriteStartupLog($"[TryRestoreFromLatestCache] Using latest: {cacheFile}");
+                LogWriter.WriteStartupLog($"[TryRestoreFromLatestCache] Using latest: {cacheFile}");
 
                 // Load DB
                 var cjData = CjService.LoadCjFromFile(cacheFile);
@@ -349,9 +356,9 @@ namespace MangaViewer
                     form._activeCjData = cjData;
                     form._activeDbFile = cacheFile;
                     form._activeCjParentFolder = restoredRoot;
-                    WriteStartupLog($"[TryRestoreFromLatestCache] Before BuildRankFiltered: DBListCount={form._folderList.Count}");
+                    LogWriter.WriteStartupLog($"[TryRestoreFromLatestCache] Before BuildRankFiltered: DBListCount={form._folderList.Count}");
                     form.BuildRankFilteredListFromActiveCj();
-                    WriteStartupLog($"[TryRestoreFromLatestCache] After BuildRankFiltered: DBListCount={form._folderList.Count}");
+                    LogWriter.WriteStartupLog($"[TryRestoreFromLatestCache] After BuildRankFiltered: DBListCount={form._folderList.Count}");
                 });
 
                 var (ok, evalReason) = EvaluateLoadResult(form);
@@ -365,16 +372,16 @@ namespace MangaViewer
                     if (!string.IsNullOrEmpty(restoredRoot))
                     {
                         form._settings.LastRootFolder = restoredRoot;
-                        SettingsManager.Save(form._settings);
+                        _settingsManager.Save(form._settings);
                     }
                 });
 
-                WriteStartupLog($"Restored from latest cache: {cacheFile} -> root={restoredRoot}, DBListCount={form._folderList.Count}");
+                LogWriter.WriteStartupLog($"Restored from latest cache: {cacheFile} -> root={restoredRoot}, DBListCount={form._folderList.Count}");
                 return (true, null);
             }
             catch (Exception ex)
             {
-                WriteErrorLog($"Cache fallback failed: {ex}");
+                LogWriter.WriteErrorLog($"Cache fallback failed: {ex}");
                 return (false, "[キャッシュ] 復元に失敗しました: " + ex.Message);
             }
         }
@@ -383,7 +390,7 @@ namespace MangaViewer
         /// Infers parent folder path from cache filename.
         /// e.g., "O__NEW3" -> "O:\NEW3", "F__MangaDL_hitomi.la_Doujinshi" -> "F:\MangaDL\hitomi.la\Doujinshi"
         /// </summary>
-        private static string? InferParentFolderFromCacheName(string cacheName)
+        private string? InferParentFolderFromCacheName(string cacheName)
         {
             if (cacheName.StartsWith("ratings_cache_"))
             {
@@ -406,8 +413,6 @@ namespace MangaViewer
             return null;
         }
 
-        public static void WriteStartupLog(string message) => LogWriter.WriteStartupLog(message);
 
-        public static void WriteErrorLog(string message) => LogWriter.WriteErrorLog(message);
     }
 }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
@@ -6,16 +6,16 @@ using System.Text.Json;
 namespace MangaViewer
 {
     /// <summary>
-    /// 設定ファイル (setting.json) の読み書きを担当する静的ユーティリティクラス。
+    /// 設定ファイル (setting.json) の読み書きを担当するクラス。Form1 からインスタンスを注入する。
     /// </summary>
-    public static class SettingsManager
+    public class SettingsManager
     {
-        private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+        private readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
         /// <summary>
         /// 後方互換用のLoad（UIでのエラー通知は行わない）。
         /// </summary>
-        public static Settings Load()
+        public Settings Load()
         {
             var (settings, _) = LoadWithValidation();
             return settings;
@@ -25,7 +25,7 @@ namespace MangaViewer
         /// 設定を読み込みつつ、不正な値がある場合はエラーメッセージを収集する。
         /// UI側で MessageBox などに使用可能。
         /// </summary>
-        public static (Settings Settings, List<string> Errors) LoadWithValidation()
+        public (Settings Settings, List<string> Errors) LoadWithValidation()
         {
             var errors = new List<string>();
             string path = AppPaths.SettingsFilePath;
@@ -222,7 +222,7 @@ namespace MangaViewer
         /// <summary>
         /// Settings オブジェクトの内容を setting.json に保存する。
         /// </summary>
-        public static void Save(Settings settings)
+        public void Save(Settings settings)
         {
             try
             {
@@ -257,7 +257,7 @@ namespace MangaViewer
         /// <summary>
         /// 既存設定を読み込み、LastRootFolder のみを更新して上書き保存する。
         /// </summary>
-        public static void SaveRootFolder(string rootPath)
+        public void SaveRootFolder(string rootPath)
         {
             var (settings, _) = LoadWithValidation();
             settings.LastRootFolder = rootPath;

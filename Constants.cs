@@ -109,7 +109,7 @@ namespace MangaViewer
         #region 拡張子フィルタ
 
         /// <summary>サポートする画像ファイルの拡張子</summary>
-        public static readonly string[] ImageExtensions = { "*.jpg", "*.jpeg", "*.webp", "*.png" };
+        public static readonly string[] ImageExtensions = { "*.jpg", "*.jpeg", "*.webp", "*.png", "*.avif" };
 
         #endregion
 

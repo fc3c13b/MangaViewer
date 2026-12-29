@@ -68,6 +68,49 @@ public class CacheAndCjTests
         Assert.That(File.Exists(Path.Combine(cache, ".complete")), Is.False);
     }
 
+    private (string archive, string cache) CreateArchive(params string[] names)
+    {
+        Directory.CreateDirectory(root);
+        string archive = Path.Combine(root, "test.cbz");
+        using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+        {
+            foreach (string name in names)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+                writer.Write(name);
+            }
+        }
+        return (archive, Path.Combine(root, "cache"));
+    }
+
+    [Test]
+    public void Avif_only_cbz_is_listed_and_extracted()
+    {
+        var (archive, cache) = CreateArchive("01.avif", "02.avif");
+        var pages = CbzProgressiveCache.Begin(cache, archive);
+        CbzProgressiveCache.RunFullExtraction(cache, archive, null, CancellationToken.None);
+        Assert.That(pages, Has.Count.EqualTo(2));
+        Assert.That(pages, Has.All.Matches<string>(File.Exists));
+        Assert.That(File.Exists(Path.Combine(cache, ".complete")), Is.True);
+    }
+
+    [Test]
+    public void Mixed_jpg_and_avif_cbz_extracts_both_and_ignores_other_extensions()
+    {
+        var (archive, cache) = CreateArchive("01.jpg", "02.avif", "03.txt");
+        var pages = CbzProgressiveCache.Begin(cache, archive);
+        CbzProgressiveCache.RunFullExtraction(cache, archive, null, CancellationToken.None);
+        Assert.That(pages, Has.Count.EqualTo(2));
+        Assert.That(pages, Has.All.Matches<string>(File.Exists));
+        Assert.That(pages, Has.All.Matches<string>(p => Path.GetExtension(p) is ".jpg" or ".avif"));
+        Assert.That(File.Exists(Path.Combine(cache, ".complete")), Is.True);
+        // キャッシュ再利用時: 2回目の Begin/RunFullExtraction で .complete が維持され全ページ残る
+        var again = CbzProgressiveCache.Begin(cache, archive);
+        CbzProgressiveCache.RunFullExtraction(cache, archive, null, CancellationToken.None);
+        Assert.That(again, Has.Count.EqualTo(2));
+        Assert.That(again, Has.All.Matches<string>(File.Exists));
+    }
+
     [Test]
     public void Cj_save_preserves_backup_and_rejects_stale_timestamp()
     {

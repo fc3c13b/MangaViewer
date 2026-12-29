@@ -46,6 +46,12 @@ namespace MangaViewer
         private Size _savedSize = new Size(Constants.InitialWidth, Constants.InitialHeight);
 
         internal Settings _settings = new Settings();
+        internal readonly SettingsManager _settingsManager;
+        internal readonly NavigationHandler _navigationHandler;
+        internal readonly FormNavigator _formNavigator;
+        internal readonly KeyboardInputHandler _keyboardInputHandler;
+        internal readonly StartupHandler _startupHandler;
+        internal readonly RarProcessor _rarProcessor;
         
         /// <summary>
         /// 起動時に表示すべきコンテンツのフォルダリスト上のインデックスを解決して返す。
@@ -56,7 +62,7 @@ namespace MangaViewer
             if (_folderList.Count == 0) return 0;
 
             if (_settings.StartupDisplayMode == 2)
-                return StartupFolderSelector.FindFirstUnrated(_folderList, _activeCjData);
+                return FindFirstUnrated(_folderList, _activeCjData);
 
             PlaybackHistoryService.EnsureLoaded(_settings);
 
@@ -69,9 +75,22 @@ namespace MangaViewer
             if (idx >= 0)
                 return idx;
 
-            var diskSettings = SettingsManager.Load();
+            var diskSettings = _settingsManager.Load();
             idx = FindFolderIndexIgnoreCase(diskSettings.LastViewedFolderPath);
             return idx >= 0 ? idx : 0;
+        }
+
+        public static int FindFirstUnrated(IReadOnlyList<string> folders, CjRoot? cjData)
+        {
+            if (cjData?.Folders == null) return 0;
+
+            for (int i = 0; i < folders.Count; i++)
+            {
+                if (cjData.Folders.TryGetValue(folders[i], out var entry) && entry.Rating == -1)
+                    return i;
+            }
+
+            return 0;
         }
 
         private int FindFolderIndexIgnoreCase(string? targetPath)
@@ -166,6 +185,13 @@ namespace MangaViewer
 
         public Form1()
         {
+            _settingsManager = new SettingsManager();
+            _navigationHandler = new NavigationHandler();
+            _keyboardInputHandler = new KeyboardInputHandler(_settingsManager);
+            _rarProcessor = new RarProcessor();
+            _formNavigator = new FormNavigator(_settingsManager, _navigationHandler);
+            _startupHandler = new StartupHandler(_settingsManager,
+                (owner, text, caption, buttons, icon) => MessageBox.Show(owner, text, caption, buttons, icon));
             InitializeComponent();
             this.Load += Form1_Load;
 
@@ -209,7 +235,7 @@ namespace MangaViewer
                     return;
                 }
 
-                KeyboardInputHandler.HandleKeyDown(e, this);
+                _keyboardInputHandler.HandleKeyDown(e, this);
             };
 
             this.PreviewKeyDown += (s, e) =>
@@ -241,11 +267,11 @@ namespace MangaViewer
                 _         => current
             };
 
-            StartupHandler.WriteStartupLog($"[KEY-NAV] phase=key seq={seq} key={e.KeyCode} from={current} to={next} cancelGen={canceledGeneration}");
+            LogWriter.WriteStartupLog($"[KEY-NAV] phase=key seq={seq} key={e.KeyCode} from={current} to={next} cancelGen={canceledGeneration}");
 
             if (next == current)
             {
-                StartupHandler.WriteStartupLog($"[KEY-NAV] phase=boundary seq={seq} index={current}");
+                LogWriter.WriteStartupLog($"[KEY-NAV] phase=boundary seq={seq} index={current}");
                 return;
             }
 
@@ -264,7 +290,7 @@ namespace MangaViewer
             _folderDebounceTimer.Start();
             _pendingArrowNavSequence = seq;
             _pendingArrowNavScheduledAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            StartupHandler.WriteStartupLog($"[KEY-NAV] phase=debounce-start seq={seq} waitMs=1000 targetIndex={next}");
+            LogWriter.WriteStartupLog($"[KEY-NAV] phase=debounce-start seq={seq} waitMs=1000 targetIndex={next}");
             e.Handled = true;
             e.SuppressKeyPress = true;
         }
@@ -278,31 +304,31 @@ namespace MangaViewer
             long scheduledAt = System.Threading.Volatile.Read(ref _pendingArrowNavScheduledAtMs);
             long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             long waitedMs = scheduledAt > 0 ? Math.Max(0, nowMs - scheduledAt) : -1;
-            StartupHandler.WriteStartupLog($"[KEY-NAV] phase=debounce-fire seq={seq} waitedMs={waitedMs} currentIndex={_currentFolderIndex}");
+            LogWriter.WriteStartupLog($"[KEY-NAV] phase=debounce-fire seq={seq} waitedMs={waitedMs} currentIndex={_currentFolderIndex}");
 
             if (_currentFolderIndex < 0 || _currentFolderIndex >= _folderList.Count)
                 return;
 
             string folderPath = _folderList[_currentFolderIndex];
-            StartupHandler.WriteStartupLog($"[KEY-NAV] phase=load-request seq={seq} folder={folderPath}");
+            LogWriter.WriteStartupLog($"[KEY-NAV] phase=load-request seq={seq} folder={folderPath}");
 
             try
             {
                 if (!await LoadAndSortImagesAsync(folderPath))
                 {
-                    StartupHandler.WriteStartupLog($"[KEY-NAV] phase=load-discarded seq={seq} reason=generation-mismatch folder={folderPath}");
+                    LogWriter.WriteStartupLog($"[KEY-NAV] phase=load-discarded seq={seq} reason=generation-mismatch folder={folderPath}");
                     return;
                 }
             }
             catch (Exception ex)
             {
-                StartupHandler.WriteStartupLog($"[KEY-NAV] phase=load-error seq={seq} error={ex.GetType().Name}");
-                StartupHandler.WriteErrorLog($"[Form1] folder load failed: {ex}");
+                LogWriter.WriteStartupLog($"[KEY-NAV] phase=load-error seq={seq} error={ex.GetType().Name}");
+                LogWriter.WriteErrorLog($"[Form1] folder load failed: {ex}");
                 UpdateInfoLabelBase("画像読み込みに失敗しました。", "folder-load-error");
                 return;
             }
 
-            StartupHandler.WriteStartupLog($"[KEY-NAV] phase=load-applied seq={seq} index={_currentFolderIndex}");
+            LogWriter.WriteStartupLog($"[KEY-NAV] phase=load-applied seq={seq} index={_currentFolderIndex}");
             DisplayImages(_currentIndex);
             ScheduleNavigationCbzPreload();
             ScheduleWindowTitleUpdate();
@@ -324,9 +350,12 @@ namespace MangaViewer
             return base.ProcessCmdKey(ref m, keyData);
         }
 
+        public void ShowMessage(string text, string caption, MessageBoxButtons buttons, MessageBoxIcon icon)
+            => MessageBox.Show(this, text, caption, buttons, icon);
+
         private void Form1_Load(object? sender, EventArgs e)
         {
-            StartupHandler.Initialize(this);
+            _startupHandler.Initialize(this);
         }
 
         internal void EnsureBasicLayout()
@@ -349,7 +378,7 @@ namespace MangaViewer
         {
             int loadGeneration = System.Threading.Interlocked.Increment(ref _folderLoadGeneration);
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            StartupHandler.WriteStartupLog($"[KEY-NAV] phase=load-start gen={loadGeneration} folder={folderPath}");
+            LogWriter.WriteStartupLog($"[KEY-NAV] phase=load-start gen={loadGeneration} folder={folderPath}");
 
             // フォルダ移動開始時に即キャンセル（古い currentIndex での遅延起動を防ぐ）
             _cbzManager?.CancelBackgroundListPreload();
@@ -364,11 +393,11 @@ namespace MangaViewer
             int latestGeneration = System.Threading.Volatile.Read(ref _folderLoadGeneration);
             if (loadGeneration != latestGeneration)
             {
-                StartupHandler.WriteStartupLog($"[KEY-NAV] phase=load-finish gen={loadGeneration} result=discarded latestGen={latestGeneration} elapsedMs={sw.ElapsedMilliseconds}");
+                LogWriter.WriteStartupLog($"[KEY-NAV] phase=load-finish gen={loadGeneration} result=discarded latestGen={latestGeneration} elapsedMs={sw.ElapsedMilliseconds}");
                 return false;
             }
 
-            StartupHandler.WriteStartupLog($"[KEY-NAV] phase=load-finish gen={loadGeneration} result=applied elapsedMs={sw.ElapsedMilliseconds}");
+            LogWriter.WriteStartupLog($"[KEY-NAV] phase=load-finish gen={loadGeneration} result=applied elapsedMs={sw.ElapsedMilliseconds}");
 
             ApplyPlaybackStartPosition(forceRestore: isStartup);
             return true;
@@ -395,7 +424,7 @@ namespace MangaViewer
             {
                 RememberCurrentPlaybackPosition();
                 PlaybackHistoryService.Save();
-                SettingsManager.Save(_settings);
+                _settingsManager.Save(_settings);
             }
             catch
             {
@@ -489,16 +518,16 @@ namespace MangaViewer
         // Root folder dialog + ChangeRootFolder delegated.
         public void ShowRootFolderDialog()
         {
-            var pickerResult = IsolatedFolderPicker.ShowDialog(this);
+            var pickerResult = IsolatedFolderPicker.ShowDialog(this, _settingsManager);
             if (pickerResult.Status == IsolatedFolderPickerStatus.Selected)
             {
-                FormNavigator.ChangeRootFolder(this, pickerResult.SelectedPath);
+                _formNavigator.ChangeRootFolder(this, pickerResult.SelectedPath);
                 return;
             }
 
             if (pickerResult.Status == IsolatedFolderPickerStatus.Failed)
             {
-                StartupHandler.WriteErrorLog(
+                LogWriter.WriteErrorLog(
                     $"[ShowRootFolderDialog] isolated folder picker failed: exitCode={pickerResult.ExitCode} error={pickerResult.ErrorOutput}");
 
                 MessageBox.Show(
@@ -512,10 +541,10 @@ namespace MangaViewer
 
         public void ChangeRootFolder(string rootPath)
         {
-            FormNavigator.ChangeRootFolder(this, rootPath);
+            _formNavigator.ChangeRootFolder(this, rootPath);
         }
 
-        // Navigation: delegate to FormNavigator.
+        // Navigation: delegate to _formNavigator.
         public void NavigateBackwardTwoPages()
         {
             if (_imagePaths.Count > 0)
@@ -528,7 +557,7 @@ namespace MangaViewer
 
         public void NavigateForwardTwoPages()
         {
-            FormNavigator.NavigateForward(this, 2);
+            _formNavigator.NavigateForward(this, 2);
         }
 
         public void NavigateFolderUp()
@@ -543,22 +572,22 @@ namespace MangaViewer
 
         public async Task NavigateFolderBy(int delta)
         {
-            await FormNavigator.NavigateFolderBy(this, delta);
+            await _formNavigator.NavigateFolderBy(this, delta);
         }
 
         public async Task NavigateFolders(int delta)
         {
-            await FormNavigator.NavigateFolderBy(this, delta);
+            await _formNavigator.NavigateFolderBy(this, delta);
         }
 
         public async Task NavigateToNextUnrated()
         {
-            await FormNavigator.NavigateToNextUnrated(this);
+            await _formNavigator.NavigateToNextUnrated(this);
         }
 
         public void SetDisplayCount(int count)
         {
-            FormNavigator.SetDisplayCount(this, count);
+            _formNavigator.SetDisplayCount(this, count);
         }
 
         // CBZ List overlay dialog (TASK09.31)
@@ -578,18 +607,18 @@ namespace MangaViewer
         {
             if (panelCbzListOverlay == null)
             {
-                panelCbzListOverlay = CbzDialogLayout.CreateOverlay(this);
+                panelCbzListOverlay = CreateCbzOverlay();
                 listBoxCbzFiles = panelCbzListOverlay.Controls.OfType<ListBox>().FirstOrDefault();
             }
 
             if (listBoxCbzFiles != null)
             {
-                CbzSelectionBridge.PopulateSelectionList(this, _cbzManager, listBoxCbzFiles);
+                PopulateCbzSelectionList(listBoxCbzFiles);
             }
 
             if (panelCbzListOverlay != null && listBoxCbzFiles != null)
             {
-                CbzDialogLayout.Layout(this, panelCbzListOverlay, listBoxCbzFiles);
+                LayoutCbzDialog(panelCbzListOverlay, listBoxCbzFiles);
                 panelCbzListOverlay.Visible = true;
                 panelCbzListOverlay.BringToFront();
                 listBoxCbzFiles.Focus();
@@ -601,8 +630,122 @@ namespace MangaViewer
             if (listBoxCbzFiles != null && listBoxCbzFiles.SelectedIndex >= 0)
             {
                 string? selectedFile = listBoxCbzFiles.SelectedItem?.ToString();
-                CbzSelectionBridge.LoadSelectedCbz(this, selectedFile, RememberCurrentPlaybackPosition);
+                LoadSelectedCbz(selectedFile);
             }
+        }
+
+        // --- CBZ選択ダイアログ（旧 CbzDialogLayout / CbzSelectionBridge） ---
+        private Panel CreateCbzOverlay()
+        {
+            var panel = new Panel { BackColor = Color.Transparent, BorderStyle = BorderStyle.None, Visible = false, Location = Point.Empty, Size = Size.Empty };
+            var titleLabel = new Label { Height = 28, ForeColor = Color.White, BackColor = Color.FromArgb(60, 60, 60), Padding = new Padding(8, 6, 8, 0), Text = "CBZ一覧 (Lキーで閉じる)" };
+            var listBox = new ListBox { BackColor = Color.FromArgb(40, 40, 40), ForeColor = Color.White, BorderStyle = BorderStyle.None, Font = new Font("Meiryo UI", 9F), SelectionMode = SelectionMode.One, HorizontalScrollbar = true, TabStop = false, DrawMode = DrawMode.OwnerDrawFixed, IntegralHeight = false };
+            listBox.DrawItem += (sender, e) => DrawCbzItem(listBox, e);
+            listBox.SelectedIndexChanged += (sender, e) =>
+            {
+                if (listBox.SelectedIndex >= 0)
+                    LoadSelectedCbz(listBox.SelectedItem?.ToString());
+            };
+            listBox.KeyDown += (sender, e) =>
+            {
+                if (!e.Control && !e.Alt && e.KeyCode == Keys.L) { e.Handled = true; HideCbzSelectDialog(); }
+            };
+            panel.Controls.Add(listBox);
+            panel.Controls.Add(titleLabel);
+            Controls.Add(panel);
+            panel.Paint += (sender, e) =>
+            {
+                using var fillBrush = new SolidBrush(Color.FromArgb(235, 24, 24, 24));
+                using var borderPen = new Pen(Color.FromArgb(220, 220, 220, 220));
+                e.Graphics.FillRectangle(fillBrush, new Rectangle(0, 0, panel.Width, panel.Height));
+                e.Graphics.DrawRectangle(borderPen, new Rectangle(0, 0, panel.Width - 1, panel.Height - 1));
+            };
+            return panel;
+        }
+
+        private void PopulateCbzSelectionList(ListBox listBox)
+        {
+            if (_cbzManager == null) return;
+            listBox.Items.Clear();
+            listBox.Items.AddRange(_cbzManager.CbxFiles.ToArray());
+            if (_cbzManager.CbxFiles.Count > 0)
+                listBox.SelectedIndex = Math.Clamp(_cbzManager.ActiveCbxIndex, 0, _cbzManager.CbxFiles.Count - 1);
+            listBox.DrawMode = DrawMode.OwnerDrawFixed;
+            listBox.DrawItem -= CbzSelectionDrawItem;
+            listBox.DrawItem += CbzSelectionDrawItem;
+        }
+
+        private void CbzSelectionDrawItem(object? sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || sender is not ListBox listBox) return;
+            var fullPath = listBox.Items[e.Index].ToString();
+            if (string.IsNullOrWhiteSpace(fullPath)) return;
+            if (this._cbzManager == null) return;
+            Color textColor = Color.Blue;
+            try { if (!CbzCacheHelper.IsCacheReady(_cbzManager.GetPreferredCacheDirectory(fullPath))) textColor = Color.Yellow; }
+            catch { textColor = Color.Yellow; }
+            if ((e.State & DrawItemState.Selected) == DrawItemState.Selected)
+                e.Graphics.FillRectangle(SystemBrushes.Highlight, e.Bounds);
+            else
+                e.Graphics.FillRectangle(SystemBrushes.Window, e.Bounds);
+            TextRenderer.DrawText(e.Graphics, Path.GetFileName(fullPath), listBox.Font, e.Bounds, textColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+        }
+
+        private void DrawCbzItem(ListBox listBox, DrawItemEventArgs e)
+        {
+            if (e.Index < 0) return;
+            e.DrawBackground(); e.DrawFocusRectangle();
+            string fileName = Path.GetFileName(listBox.Items[e.Index]?.ToString() ?? string.Empty);
+            Font font = e.Font ?? listBox.Font ?? new Font(FontFamily.GenericSansSerif, 9F, FontStyle.Regular);
+            using (Brush brush = new SolidBrush(e.ForeColor))
+                e.Graphics.DrawString(fileName, font, brush, e.Bounds);
+        }
+
+        private void LoadSelectedCbz(string? selectedFile)
+        {
+            if (string.IsNullOrWhiteSpace(selectedFile)) return;
+            var mgr = _cbzManager;
+            if (mgr == null) return;
+            if (mgr.ActiveCbxIndex >= 0 && mgr.ActiveCbxIndex < mgr.CbxFiles.Count
+                && string.Equals(mgr.CbxFiles[mgr.ActiveCbxIndex], selectedFile, StringComparison.OrdinalIgnoreCase))
+            {
+                if (IsCbzListVisible) HideCbzSelectDialog();
+                return;
+            }
+            RememberCurrentPlaybackPosition();
+            mgr.LoadCbx(selectedFile);
+            RefreshFromCbzManager();
+            DisplayImages(0);
+            RememberCurrentPlaybackPosition();
+            ScheduleWindowTitleUpdate();
+            HideCbzSelectDialog();
+        }
+
+        private void LayoutCbzDialog(Panel panel, ListBox listBox)
+        {
+            if (panel == null || listBox == null) return;
+            int appWidth = Math.Max(1, ClientSize.Width);
+            int appHeight = Math.Max(1, ClientSize.Height);
+            int charWidth; int rowHeight;
+            using (var g = CreateGraphics())
+            {
+                charWidth = TextRenderer.MeasureText(g, new string('W', 60), listBox.Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding).Width;
+                rowHeight = listBox.ItemHeight;
+            }
+            int listWidth = Math.Min(Math.Max(charWidth + 32, 420), Math.Max(240, appWidth - 80));
+            int visibleRows = Math.Min(40, Math.Max(8, listBox.Items.Count == 0 ? 8 : listBox.Items.Count));
+            int listHeight = Math.Min((rowHeight * visibleRows) + 6, appHeight - 120);
+            int dialogWidth = listWidth + 24;
+            int dialogHeight = listHeight + 40;
+            int dialogLeft = Math.Max(0, (appWidth - dialogWidth) / 2);
+            int dialogTop = Math.Max(0, (appHeight - dialogHeight) / 2);
+            var titleLabel = panel.Controls.OfType<Label>().FirstOrDefault();
+            if (titleLabel != null)
+                titleLabel.Bounds = new Rectangle(0, 0, dialogWidth, 28);
+            listBox.Bounds = new Rectangle(12, 28, listWidth, listHeight);
+            panel.Location = new Point(dialogLeft, dialogTop);
+            panel.Size = new Size(dialogWidth, dialogHeight);
+            panel.Tag = new Rectangle(0, 0, dialogWidth, dialogHeight);
         }
 
         public void HideCbzSelectDialog()
@@ -628,17 +771,17 @@ namespace MangaViewer
         // Implementing missing methods from INavigationActions
         public void ShowSettingsDialog()
         {
-            FormNavigator.ShowSettingsDialog(this);
+            _formNavigator.ShowSettingsDialog(this);
         }
 
         public void NavigateForward(int pageCount)
         {
-            FormNavigator.NavigateForward(this, pageCount);
+            _formNavigator.NavigateForward(this, pageCount);
         }
 
         public void NavigateBackward(int pageCount)
         {
-            FormNavigator.NavigateBackward(this, pageCount);
+            _formNavigator.NavigateBackward(this, pageCount);
         }
 
         public void StartSlideshow()
@@ -653,12 +796,12 @@ namespace MangaViewer
 
         public void NavigateCbzNext()
         {
-            FormNavigator.NavigateCbzNext(this);
+            _formNavigator.NavigateCbzNext(this);
         }
 
         public void NavigateCbzPrev()
         {
-            FormNavigator.NavigateCbzPrev(this);
+            _formNavigator.NavigateCbzPrev(this);
         }
 
         public void CopyCurrentNameToClipboard()
@@ -671,7 +814,7 @@ namespace MangaViewer
             if (listBoxCbzFiles != null && listBoxCbzFiles.SelectedItem != null)
             {
                 string? selectedFile = listBoxCbzFiles.SelectedItem?.ToString();
-                CbzSelectionBridge.LoadSelectedCbz(this, selectedFile, RememberCurrentPlaybackPosition);
+                LoadSelectedCbz(selectedFile);
             }
         }
 
@@ -682,23 +825,23 @@ namespace MangaViewer
 
         public void ShowRarProcessDialog()
         {
-            StartupHandler.WriteStartupLog($"[RarProcess] ShowRarProcessDialog called, _currentFolder={_currentFolder}");
+            LogWriter.WriteStartupLog($"[RarProcess] ShowRarProcessDialog called, _currentFolder={_currentFolder}");
             if (string.IsNullOrEmpty(_currentFolder) || !Directory.Exists(_currentFolder))
             {
-                StartupHandler.WriteStartupLog($"[RarProcess] Folder invalid or empty");
+                LogWriter.WriteStartupLog($"[RarProcess] Folder invalid or empty");
                 MessageBox.Show(this, "フォルダが選択されていません。", "RAR分割処理", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
-            var items = RarProcessor.ScanRarFiles(_currentFolder);
-            StartupHandler.WriteStartupLog($"[RarProcess] ScanRarFiles returned {items.Count} items");
+            var items = _rarProcessor.ScanRarFiles(_currentFolder);
+            LogWriter.WriteStartupLog($"[RarProcess] ScanRarFiles returned {items.Count} items");
             if (items.Count == 0)
             {
                 MessageBox.Show(this, "処理対象の RAR ファイルが見つかりません。\n（フォルダを2つ以上含む RAR ファイルのみ対象）", "RAR分割処理", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
-            using (var dialog = new RarProcessDialog(items))
+            using (var dialog = new RarProcessDialog(items, _rarProcessor))
             {
                 var result = dialog.ShowDialog(this);
                 if (result == DialogResult.OK)
@@ -713,14 +856,14 @@ namespace MangaViewer
                             null // progressは使用しない
                         );
 
-                        StartupHandler.WriteStartupLog(
+                        LogWriter.WriteStartupLog(
                             $"[RarProcess] CJ再同期完了: updated={updated}, added={added}, removed={removed}");
 
                         // メモリ内のCJデータを更新
                         _activeCjData = syncedData;
 
                         // フォルダリストを再構築
-                        FormNavigator.BuildRankFiltered(this);
+                        _formNavigator.BuildRankFiltered(this);
 
                         // 現在のフォルダの画像を再読み込み
                         if (_folderList.Count > 0 && _currentFolderIndex >= 0)

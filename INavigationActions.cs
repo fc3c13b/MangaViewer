@@ -9,6 +9,7 @@ namespace MangaViewer
      public interface INavigationActions
      {
          void ShowSettingsDialog();
+         void ShowMessage(string text, string caption, System.Windows.Forms.MessageBoxButtons buttons, System.Windows.Forms.MessageBoxIcon icon);
          // フォルダ選択ダイアログをモーダルで表示（Form1 で owner を指定）
          void ShowRootFolderDialog();
          // 直接パスを設定（内部用 / テスト用）

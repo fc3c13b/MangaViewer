@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Windows.Forms;
 
@@ -83,7 +83,7 @@ namespace MangaViewer
 
         public static void RefreshFullScreenInfo(Form1 form)
         {
-            string infoText = FormNavigator.BuildInfoText(form, form._currentIndex);
+            string infoText = form._formNavigator.BuildInfoText(form, form._currentIndex);
             if (!string.IsNullOrEmpty(infoText))
                 form.UpdateInfoLabelBase(infoText, "navigator:refresh-fullscreen");
             else

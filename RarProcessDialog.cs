@@ -12,6 +12,7 @@ namespace MangaViewer
     internal class RarProcessDialog : Form
     {
         private readonly List<RarProcessItem> _items;
+        private readonly RarProcessor _rarProcessor;
         private DataGridView _grid = null!;
         private Label _labelInfo = null!;
         private Button _btnOk = null!;
@@ -21,9 +22,10 @@ namespace MangaViewer
         private CancellationTokenSource? _cts;
         private Task? _processTask;
 
-        public RarProcessDialog(List<RarProcessItem> items)
+        public RarProcessDialog(List<RarProcessItem> items, RarProcessor rarProcessor)
         {
             _items = items;
+            _rarProcessor = rarProcessor;
             InitializeComponent();
             PopulateGrid();
         }
@@ -235,7 +237,7 @@ namespace MangaViewer
 
             try
             {
-                _processTask = RarProcessor.ProcessSelectedAsync(_items, progress, _cts.Token);
+                _processTask = _rarProcessor.ProcessSelectedAsync(_items, progress, _cts.Token);
                 await _processTask;
                 
                 _grid.Invalidate();
@@ -263,12 +265,12 @@ namespace MangaViewer
                                     if (File.Exists(item.RarPath))
                                     {
                                         File.Delete(item.RarPath);
-                                        StartupHandler.WriteStartupLog($"[RarProcessDialog] RAR削除完了: {item.RarPath}");
+                                        LogWriter.WriteStartupLog($"[RarProcessDialog] RAR削除完了: {item.RarPath}");
                                     }
                                 }
                                 catch (Exception ex)
                                 {
-                                    StartupHandler.WriteErrorLog($"[RarProcessDialog] RAR削除失敗: {item.RarPath} - {ex.Message}");
+                                    LogWriter.WriteErrorLog($"[RarProcessDialog] RAR削除失敗: {item.RarPath} - {ex.Message}");
                                 }
                             }
                         }
@@ -289,7 +291,7 @@ namespace MangaViewer
             catch (Exception ex)
             {
                 _labelInfo.Text = $"エラー: {ex.Message}";
-                StartupHandler.WriteErrorLog($"[RarProcessDialog] Process error: {ex}");
+                LogWriter.WriteErrorLog($"[RarProcessDialog] Process error: {ex}");
                 _btnCancel.Text = "閉じる";
                 _btnCancel.Click -= (s, ev) => { };
                 _btnCancel.Click += (s, ev) => { this.DialogResult = DialogResult.Cancel; this.Close(); };

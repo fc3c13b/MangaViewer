@@ -37,7 +37,10 @@ namespace MangaViewer
 
             UpdateInfoLabelBase(UiStateService.BuildDisplayInfoText(this));
 
-            CbzFormBridge.TriggerPreloadNearEnd(this, startIndex);
+            if (_cbzManager != null && _imagePaths.Count > 0 && _imagePaths.Count - startIndex <= 16)
+            {
+                _ = Task.Run(() => _cbzManager.PreloadNextCbx());
+            }
 
             // Alternate trigger path: if normal navigation hook was missed,
             // enforce focused/next title warmup from display path as well.

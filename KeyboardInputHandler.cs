@@ -10,10 +10,17 @@ namespace MangaViewer
     /// INavigationActions インターフェース経由でナビゲーション操作を実行し、E
     /// Form1 の冁E��実裁E��依存しなぁE��ぁE��刁E��されてぁE��す、E
     /// </summary>
-    public static class KeyboardInputHandler
+    public class KeyboardInputHandler
     {
+        private readonly SettingsManager _settingsManager;
+
+        public KeyboardInputHandler(SettingsManager settingsManager)
+        {
+            _settingsManager = settingsManager;
+        }
+
         // 公開されたエントリーポインチE Form1/ListBox から呼び出す用
-        public static void HandleKeyDown(KeyEventArgs e, INavigationActions nav)
+        public void HandleKeyDown(KeyEventArgs e, INavigationActions nav)
         {
             if (nav is Form form)
             {
@@ -26,7 +33,7 @@ namespace MangaViewer
             }
         }
 
-        private static void HandleKeyDownInternal(KeyEventArgs e, INavigationActions nav, Form form)
+        private void HandleKeyDownInternal(KeyEventArgs e, INavigationActions nav, Form form)
         {
             // ListBox がフォーカスを持ってぁE��かを確誁E
             bool listBoxFocused = IsListBoxFoldersFocused(form);
@@ -34,13 +41,13 @@ namespace MangaViewer
         }
 
         // 基本キー処琁E��矢印キー、Esc、主要ショートカチE���E�E
-        private static void HandleBasicKeys(KeyEventArgs e, INavigationActions nav, bool listBoxFocused)
+        private void HandleBasicKeys(KeyEventArgs e, INavigationActions nav, bool listBoxFocused)
         {
             Keys key = e.KeyCode;
             bool ctrl = (e.Control && !e.Alt);
             bool alt = e.Alt && !e.Control;
 
-            StartupHandler.WriteStartupLog($"[KEY] source=KeyboardInputHandler key={key} ctrl={ctrl} alt={alt} listBoxFocused={listBoxFocused}");
+            LogWriter.WriteStartupLog($"[KEY] source=KeyboardInputHandler key={key} ctrl={ctrl} alt={alt} listBoxFocused={listBoxFocused}");
 
             // Ctrl / Alt + 数字�EチE��キー・�E�E∁Eで評価値を設宁E
             if ((ctrl || alt) && IsRatingKey(e))
@@ -57,12 +64,12 @@ namespace MangaViewer
                 switch (key)
                 {
                     case Keys.Left:
-                        StartupHandler.WriteStartupLog("[KEY] action=NavigateCbzNext via Alt+Left");
+                        LogWriter.WriteStartupLog("[KEY] action=NavigateCbzNext via Alt+Left");
                         e.Handled = true;
                         nav.NavigateCbzNext();
                         return;
                     case Keys.Right:
-                        StartupHandler.WriteStartupLog("[KEY] action=NavigateCbzPrev via Alt+Right");
+                        LogWriter.WriteStartupLog("[KEY] action=NavigateCbzPrev via Alt+Right");
                         e.Handled = true;
                         nav.NavigateCbzPrev();
                         return;
@@ -225,7 +232,7 @@ namespace MangaViewer
             }
         }
 
-        private static bool IsListBoxFoldersFocused(Form form)
+        private bool IsListBoxFoldersFocused(Form form)
         {
             // Form1 のコントロール冁E��めElistBoxFolders を探ぁE
             foreach (var c in form.Controls)
@@ -243,15 +250,15 @@ namespace MangaViewer
         }
 
         // D3 キー�E�DBList モード固定（フォルダ選抁EↁECJ Load/Create�E�E
-        private static void HandleD3Key(INavigationActions nav)
+        private void HandleD3Key(INavigationActions nav)
         {
             var owner = nav as IWin32Window;
-            var pickerResult = IsolatedFolderPicker.ShowDialog(owner);
+            var pickerResult = IsolatedFolderPicker.ShowDialog(owner, _settingsManager);
             if (pickerResult.Status == IsolatedFolderPickerStatus.Selected)
             {
                 string selectedPath = pickerResult.SelectedPath;
-                StartupHandler.WriteStartupLog($"[KEY3] path selected={selectedPath}");
-                StartupHandler.WriteStartupLog("[KEY3] flow=load-or-create");
+                LogWriter.WriteStartupLog($"[KEY3] path selected={selectedPath}");
+                LogWriter.WriteStartupLog("[KEY3] flow=load-or-create");
 
                 // キー3は常に LoadCjForParent を通し、
                 // LoadCjForParentInternal(autoCreate:true) に既存読込/新規作成を委譲する。
@@ -261,11 +268,10 @@ namespace MangaViewer
 
             if (pickerResult.Status == IsolatedFolderPickerStatus.Failed)
             {
-                StartupHandler.WriteErrorLog(
+                LogWriter.WriteErrorLog(
                     $"[KEY3] isolated folder picker failed: exitCode={pickerResult.ExitCode} error={pickerResult.ErrorOutput}");
 
-                MessageBox.Show(
-                    "フォルダー選択ダイアログが異常終了しました。外部シェル拡張の影響が疑われます。",
+                nav.ShowMessage("フォルダー選択ダイアログが異常終了しました。外部シェル拡張の影響が疑われます。",
                     "フォルダー選択エラー",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
@@ -273,10 +279,10 @@ namespace MangaViewer
         }
 
         // 後方互換用�E�外部から呼ばれてぁE��可能性のため残す�E�E
-        private static void HandleRootFolderChange(INavigationActions nav)
+        private void HandleRootFolderChange(INavigationActions nav)
         {
             var owner = nav as IWin32Window;
-            var pickerResult = IsolatedFolderPicker.ShowDialog(owner);
+            var pickerResult = IsolatedFolderPicker.ShowDialog(owner, _settingsManager);
             if (pickerResult.Status == IsolatedFolderPickerStatus.Selected)
             {
                 string rootPath = pickerResult.SelectedPath;
@@ -286,18 +292,17 @@ namespace MangaViewer
 
             if (pickerResult.Status == IsolatedFolderPickerStatus.Failed)
             {
-                StartupHandler.WriteErrorLog(
+                LogWriter.WriteErrorLog(
                     $"[RootFolderChange] isolated folder picker failed: exitCode={pickerResult.ExitCode} error={pickerResult.ErrorOutput}");
 
-                MessageBox.Show(
-                    "フォルダー選択ダイアログが異常終了しました。外部シェル拡張の影響が疑われます。",
+                nav.ShowMessage("フォルダー選択ダイアログが異常終了しました。外部シェル拡張の影響が疑われます。",
                     "フォルダー選択エラー",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
             }
         }
 
-        private static async void HandleRatingInput(KeyEventArgs e, INavigationActions nav, bool autoAdvance)
+        private async void HandleRatingInput(KeyEventArgs e, INavigationActions nav, bool autoAdvance)
         {
             // Ctrl/Alt + (数字キー / チE��キー / �E�E/ ∁E で評価値保存、E
             int rating = e.KeyCode switch
@@ -344,7 +349,7 @@ namespace MangaViewer
             }
         }
 
-        private static bool IsRatingKey(KeyEventArgs e)
+        private bool IsRatingKey(KeyEventArgs e)
         {
             Keys k = e.KeyCode;
             if (k >= Keys.D0 && k <= Keys.D9) return true;
@@ -361,7 +366,7 @@ namespace MangaViewer
             }
         }
 
-        private static void ToggleSlideshow(INavigationActions nav)
+        private void ToggleSlideshow(INavigationActions nav)
         {
             if (nav.IsSlideshowRunning)
             {
@@ -374,12 +379,12 @@ namespace MangaViewer
         }
 
         // キー7�E�現在のマンガのタイトルと巻数を表示
-        private static void ShowMangaInfoDialog(INavigationActions nav)
+        private void ShowMangaInfoDialog(INavigationActions nav)
         {
             string folderPath = nav.CurrentFolder;
             if (string.IsNullOrEmpty(folderPath))
             {
-                 MessageBox.Show("フォルダがありません、表示", "現在表示中のマンガ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                 nav.ShowMessage("フォルダがありません、表示", "現在表示中のマンガ", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -387,7 +392,7 @@ namespace MangaViewer
             string folderName = Path.GetFileName(folderPath);
             if (string.IsNullOrEmpty(folderName))
             {
-                 MessageBox.Show("フォルダ名取得に失敗しました、表示", "現在表示中のマンガ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                 nav.ShowMessage("フォルダ名取得に失敗しました、表示", "現在表示中のマンガ", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -431,11 +436,11 @@ namespace MangaViewer
             }
 
             string message = $"タイトル: {title}{volume}";
-            MessageBox.Show(message, "現在表示中のマンガ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            nav.ShowMessage(message, "現在表示中のマンガ", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         // フォルダ冁E�E最大巻数を検�E
-        private static int GetMaxVolumeInFolder(string folderPath)
+        private int GetMaxVolumeInFolder(string folderPath)
         {
             try
             {

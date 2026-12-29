@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -92,11 +92,11 @@ namespace MangaViewer
                 {
                     int count = Directory.GetDirectories(cacheRoot1).Length;
                     Directory.Delete(cacheRoot1, recursive: true);
-                    StartupHandler.WriteStartupLog($"[CACHE-CLEAR] area=area1 deletedDirs={count} root={cacheRoot1}");
+                    LogWriter.WriteStartupLog($"[CACHE-CLEAR] area=area1 deletedDirs={count} root={cacheRoot1}");
                 }
                 catch (Exception ex)
                 {
-                    StartupHandler.WriteStartupLog($"[CACHE-CLEAR] area=area1 failed root={cacheRoot1} error={ex.GetType().Name}");
+                    LogWriter.WriteStartupLog($"[CACHE-CLEAR] area=area1 failed root={cacheRoot1} error={ex.GetType().Name}");
                 }
             }
 
@@ -106,11 +106,11 @@ namespace MangaViewer
                 {
                     int count = Directory.GetDirectories(cacheRoot2).Length;
                     Directory.Delete(cacheRoot2, recursive: true);
-                    StartupHandler.WriteStartupLog($"[CACHE-CLEAR] area=area2 deletedDirs={count} root={cacheRoot2}");
+                    LogWriter.WriteStartupLog($"[CACHE-CLEAR] area=area2 deletedDirs={count} root={cacheRoot2}");
                 }
                 catch (Exception ex)
                 {
-                    StartupHandler.WriteStartupLog($"[CACHE-CLEAR] area=area2 failed root={cacheRoot2} error={ex.GetType().Name}");
+                    LogWriter.WriteStartupLog($"[CACHE-CLEAR] area=area2 failed root={cacheRoot2} error={ex.GetType().Name}");
                 }
             }
         }
@@ -217,7 +217,7 @@ namespace MangaViewer
                 string area = string.Equals(targetRoot, CacheRootArea2, StringComparison.OrdinalIgnoreCase)
                     ? "area2"
                     : "area1";
-                StartupHandler.WriteStartupLog($"[CACHE-TRIM] phase=start area={area} ready={cacheDirs.Count} max={maxCount} retained={retainedCacheDirs.Count}");
+                LogWriter.WriteStartupLog($"[CACHE-TRIM] phase=start area={area} ready={cacheDirs.Count} max={maxCount} retained={retainedCacheDirs.Count}");
 
                 foreach (var oldest in cacheDirs)
                 {
@@ -247,16 +247,16 @@ namespace MangaViewer
                         Directory.Delete(oldest, recursive: true);
                         remainingCount--;
                         deletedCount++;
-                        StartupHandler.WriteStartupLog($"[CACHE-DELETE] area={area} dir={oldest}");
+                        LogWriter.WriteStartupLog($"[CACHE-DELETE] area={area} dir={oldest}");
                     }
                     catch (Exception ex)
                     {
                         deleteFailed++;
-                        StartupHandler.WriteStartupLog($"[CACHE-DELETE] area={area} failed dir={oldest} error={ex.GetType().Name}");
+                        LogWriter.WriteStartupLog($"[CACHE-DELETE] area={area} failed dir={oldest} error={ex.GetType().Name}");
                     }
                 }
 
-                StartupHandler.WriteStartupLog($"[CACHE-TRIM] phase=end area={area} deleted={deletedCount} skippedProtected={skippedProtected} skippedRecent={skippedRecent} deleteFailed={deleteFailed} remaining={remainingCount}");
+                LogWriter.WriteStartupLog($"[CACHE-TRIM] phase=end area={area} deleted={deletedCount} skippedProtected={skippedProtected} skippedRecent={skippedRecent} deleteFailed={deleteFailed} remaining={remainingCount}");
             }
             catch
             {

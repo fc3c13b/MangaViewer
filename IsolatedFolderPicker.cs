@@ -105,41 +105,41 @@ namespace MangaViewer
             }
         }
 
-        internal static IsolatedFolderPickerResult ShowDialog(IWin32Window? owner = null)
+        internal static IsolatedFolderPickerResult ShowDialog(IWin32Window? owner = null, SettingsManager? settingsManager = null)
         {
-            var (settings, _) = SettingsManager.LoadWithValidation();
-            return ShowDialog(settings.FolderPickerMode, owner);
+            var (settings, _) = (settingsManager ?? new SettingsManager()).LoadWithValidation();
+            return ShowDialog(settings.FolderPickerMode, owner, settingsManager);
         }
 
-        internal static IsolatedFolderPickerResult ShowDialog(FolderPickerMode mode, IWin32Window? owner = null)
+        internal static IsolatedFolderPickerResult ShowDialog(FolderPickerMode mode, IWin32Window? owner = null, SettingsManager? settingsManager = null)
         {
             return mode == FolderPickerMode.CustomModal
-                ? ShowCustomDialog(owner)
+                ? ShowCustomDialog(owner, settingsManager)
                 : ShowIsolatedDialog();
         }
 
-        private static IsolatedFolderPickerResult ShowCustomDialog(IWin32Window? owner)
+        private static IsolatedFolderPickerResult ShowCustomDialog(IWin32Window? owner, SettingsManager? settingsManager = null)
         {
             try
             {
-                var (settings, _) = SettingsManager.LoadWithValidation();
+                var (settings, _) = (settingsManager ?? new SettingsManager()).LoadWithValidation();
                 string initialPath = settings.LastRootFolder;
                 if (string.IsNullOrWhiteSpace(initialPath) || !Directory.Exists(initialPath))
                 {
                     initialPath = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
                 }
 
-                StartupHandler.WriteStartupLog($"[KEY3] custom picker start initial={initialPath}");
+                LogWriter.WriteStartupLog($"[KEY3] custom picker start initial={initialPath}");
 
                 using var dialog = new CustomFolderPickerDialog(initialPath);
                 var result = owner != null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
                 if (result == DialogResult.OK && !string.IsNullOrEmpty(dialog.SelectedPath))
                 {
-                    StartupHandler.WriteStartupLog($"[KEY3] custom picker selected={dialog.SelectedPath}");
+                    LogWriter.WriteStartupLog($"[KEY3] custom picker selected={dialog.SelectedPath}");
                     return IsolatedFolderPickerResult.Selected(dialog.SelectedPath);
                 }
 
-                StartupHandler.WriteStartupLog("[KEY3] custom picker cancelled");
+                LogWriter.WriteStartupLog("[KEY3] custom picker cancelled");
 
                 return IsolatedFolderPickerResult.Cancelled();
             }
